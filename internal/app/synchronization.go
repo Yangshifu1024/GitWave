@@ -8,92 +8,92 @@ import (
 )
 
 func (a *AppContext) ListRemotes(ctx context.Context, workspaceID, repoID string) ([]gitcli.RemoteInfo, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.ListRemoteDetails(ctx, repo.Path)
+	return a.Git.ListRemoteDetails(ctx, repoPath)
 }
 
 func (a *AppContext) AddRemote(ctx context.Context, workspaceID, repoID, name, remoteURL string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.AddRemote(ctx, repo.Path, name, remoteURL)
+		return a.Git.AddRemote(ctx, repoPath, name, remoteURL)
 	})
 }
 
 func (a *AppContext) SetRemoteURL(ctx context.Context, workspaceID, repoID, name, remoteURL string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.SetRemoteURL(ctx, repo.Path, name, remoteURL)
+		return a.Git.SetRemoteURL(ctx, repoPath, name, remoteURL)
 	})
 }
 
 func (a *AppContext) SetRemotePushURL(ctx context.Context, workspaceID, repoID, name string, pushURL *string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.SetRemotePushURL(ctx, repo.Path, name, pushURL)
+		return a.Git.SetRemotePushURL(ctx, repoPath, name, pushURL)
 	})
 }
 
 func (a *AppContext) RenameRemote(ctx context.Context, workspaceID, repoID, oldName, newName string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.RenameRemote(ctx, repo.Path, oldName, newName)
+		return a.Git.RenameRemote(ctx, repoPath, oldName, newName)
 	})
 }
 
 func (a *AppContext) RemoveRemote(ctx context.Context, workspaceID, repoID, name string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.RemoveRemote(ctx, repo.Path, name)
+		return a.Git.RemoveRemote(ctx, repoPath, name)
 	})
 }
 
 // Fetch runs an interactive/cancellable fetch registered in SyncCancelRegistry.
 func (a *AppContext) Fetch(ctx context.Context, workspaceID, repoID string, opts gitcli.FetchOptions) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.Fetch(syncCtx, repo.Path, opts)
+		return a.Git.Fetch(syncCtx, repoPath, opts)
 	})
 }
 
 // Pull runs an interactive/cancellable pull registered in SyncCancelRegistry.
 func (a *AppContext) Pull(ctx context.Context, workspaceID, repoID string, opts gitcli.PullOptions) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.Pull(syncCtx, repo.Path, opts)
+		return a.Git.Pull(syncCtx, repoPath, opts)
 	})
 }
 
 // Push runs an interactive/cancellable push registered in SyncCancelRegistry.
 func (a *AppContext) Push(ctx context.Context, workspaceID, repoID string, opts gitcli.PushOptions) (gitcli.PushOutcome, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return gitcli.PushOutcome{}, err
 	}
@@ -102,33 +102,33 @@ func (a *AppContext) Push(ctx context.Context, workspaceID, repoID string, opts 
 	var out gitcli.PushOutcome
 	err = a.runWithWatcherSuppressed(func() error {
 		var pErr error
-		out, pErr = a.Git.Push(syncCtx, repo.Path, opts)
+		out, pErr = a.Git.Push(syncCtx, repoPath, opts)
 		return pErr
 	})
 	return out, err
 }
 
 func (a *AppContext) DeleteRemoteBranch(ctx context.Context, workspaceID, repoID, remote, branch string, askPass gitcli.AskPassHandler) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.DeleteRemoteBranch(syncCtx, repo.Path, remote, branch, askPass)
+		return a.Git.DeleteRemoteBranch(syncCtx, repoPath, remote, branch, askPass)
 	})
 }
 
 func (a *AppContext) DeleteRemoteTag(ctx context.Context, workspaceID, repoID, remote, tag string, askPass gitcli.AskPassHandler) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.DeleteRemoteTag(syncCtx, repo.Path, remote, tag, askPass)
+		return a.Git.DeleteRemoteTag(syncCtx, repoPath, remote, tag, askPass)
 	})
 }
 

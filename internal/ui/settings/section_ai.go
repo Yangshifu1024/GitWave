@@ -86,7 +86,7 @@ func renderAISection(st *state.AppState, sig *settingsSignals, toast func(string
 		if u != "" {
 			cfg.BaseURL = &u
 		}
-		nextSnap, err := st.Ctx.SaveGlobalAISettings(context.Background(), sig.aiSnapshot.Peek(), cfg)
+		nextSnap, err := st.Ctx.SaveGlobalAISettings(st.Ctx.Lifetime(), sig.aiSnapshot.Peek(), cfg)
 		if err != nil {
 			reportErr(err)
 			return
@@ -450,7 +450,7 @@ func renderAIWorkspaceTab(st *state.AppState, sig *settingsSignals, toast func(s
 						nextSettings.PromptTemplates.Conflict = optTrimStrPtr(sig.tplConflict.Peek())
 						nextSettings.PromptTemplates.PR = optTrimStrPtr(sig.tplPR.Peek())
 						nextSettings.PromptTemplates.Health = optTrimStrPtr(sig.tplHealth.Peek())
-						if err := st.Ctx.UpdateWorkspaceSettings(context.Background(), ws.ID, nextSettings); err != nil {
+						if err := st.Ctx.UpdateWorkspaceSettings(st.Ctx.Lifetime(), ws.ID, nextSettings); err != nil {
 							reportErr(err)
 							return
 						}

@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
@@ -75,8 +74,8 @@ func TitleBar(st *state.AppState) {
 			ui.Box().Style(s.Width(1), s.Height(16), s.Background(s.Palette.Border), s.Margin(0, 4))
 
 			kit.ToolbarIconButton(icons.FolderOpen, st.Locale.TR("menu.repository.openFolder"), func() {
-				if r := st.ActiveRepo(); r != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-					if err := st.Ctx.ExtTools.OpenInFileManager(r.Path); err != nil {
+				if r := st.ActiveRepo(); r != nil && st.Ctx != nil && st.Ctx.HasExternalTools() {
+					if err := st.Ctx.OpenInFileManager(r.Path); err != nil {
 						st.ShowError(err)
 					}
 				}
@@ -233,7 +232,7 @@ func resolveEffectiveToolID(preferred string, available []exttools.ToolInfo) str
 }
 
 func openPreferredExternalTool(st *state.AppState, repoPath string, isTerminal bool) {
-	if st == nil || st.Ctx == nil || st.Ctx.ExtTools == nil || repoPath == "" {
+	if st == nil || st.Ctx == nil || !st.Ctx.HasExternalTools() || repoPath == "" {
 		return
 	}
 	var pref string
@@ -254,9 +253,9 @@ func openPreferredExternalTool(st *state.AppState, repoPath string, isTerminal b
 	}
 	var err error
 	if isTerminal {
-		err = st.Ctx.ExtTools.OpenInTerminal(toolID, repoPath)
+		err = st.Ctx.OpenInTerminal(toolID, repoPath)
 	} else {
-		err = st.Ctx.ExtTools.OpenInEditor(toolID, repoPath)
+		err = st.Ctx.OpenInEditor(toolID, repoPath)
 	}
 	if err != nil {
 		st.ShowError(err)
@@ -319,20 +318,20 @@ func renderToolSplitButton(st *state.AppState, isTerminal bool, disabled func() 
 				if isTerminal {
 					st.PreferredTerminal.Set(tool.ID)
 					if st.Ctx != nil {
-						_ = st.Ctx.SavePreference(context.Background(), domain.TerminalKey, tool.ID)
+						st.SavePreference(domain.TerminalKey, tool.ID)
 					}
-					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-						if err := st.Ctx.ExtTools.OpenInTerminal(tool.ID, repo.Path); err != nil {
+					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.HasExternalTools() {
+						if err := st.Ctx.OpenInTerminal(tool.ID, repo.Path); err != nil {
 							st.ShowError(err)
 						}
 					}
 				} else {
 					st.PreferredEditor.Set(tool.ID)
 					if st.Ctx != nil {
-						_ = st.Ctx.SavePreference(context.Background(), domain.EditorKey, tool.ID)
+						st.SavePreference(domain.EditorKey, tool.ID)
 					}
-					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-						if err := st.Ctx.ExtTools.OpenInEditor(tool.ID, repo.Path); err != nil {
+					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.HasExternalTools() {
+						if err := st.Ctx.OpenInEditor(tool.ID, repo.Path); err != nil {
 							st.ShowError(err)
 						}
 					}

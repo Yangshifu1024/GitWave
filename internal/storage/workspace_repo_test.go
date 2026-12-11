@@ -532,3 +532,37 @@ func TestUpdateRepoNickname(t *testing.T) {
 		t.Fatalf("expected nil nickname when cleared, got %+v", repos)
 	}
 }
+
+func TestRepoPathScopedAndCurrentWithoutLoadingSettings(t *testing.T) {
+	ctx := context.Background()
+	store := freshWorkspaceRepo(t)
+	for _, id := range []string{"w", "other"} {
+		if err := store.Create(ctx, sampleWS(id, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.AddRepo(ctx, sampleRepo("w", "r", "/first")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().Exec("UPDATE workspaces SET settings_json='invalid'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.RepoPath(ctx, "w", "r"); got != "/first" || err != nil {
+		t.Fatal(got, err)
+	}
+	if _, err := store.RepoPath(ctx, "other", "r"); err == nil {
+		t.Fatal("foreign repository accepted")
+	}
+	if err := store.RelinkRepo(ctx, "w", "r", "/second"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.RepoPath(ctx, "w", "r"); got != "/second" || err != nil {
+		t.Fatal(got, err)
+	}
+	if err := store.RemoveRepo(ctx, "w", "r"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RepoPath(ctx, "w", "r"); err == nil {
+		t.Fatal("removed repository resolved")
+	}
+}

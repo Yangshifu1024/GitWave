@@ -184,11 +184,11 @@ func (a *AppContext) BuildPRPreview(ctx context.Context, workspaceID, repoID, ba
 
 // BuildDiffExplainPreview builds a scrubbed preview explaining a file or commit diff.
 func (a *AppContext) BuildDiffExplainPreview(ctx context.Context, workspaceID, repoID, diffText string) (AIPreviewPayload, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return AIPreviewPayload{}, err
 	}
-	rules := ai.LoadRepoRules(repo.Path)
+	rules := ai.LoadRepoRules(repoPath)
 	_, _, replyLang, _ := a.resolveProviderChain(ctx, workspaceID, repoID)
 
 	sys := assembleSystemPrompt("Explain the following Git diff clearly and concisely.", rules, nil, replyLang)
@@ -197,19 +197,19 @@ func (a *AppContext) BuildDiffExplainPreview(ctx context.Context, workspaceID, r
 
 // BuildCommitExplainPreview builds a scrubbed preview explaining a specific commit.
 func (a *AppContext) BuildCommitExplainPreview(ctx context.Context, workspaceID, repoID, sha string) (AIPreviewPayload, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return AIPreviewPayload{}, err
 	}
-	details, err := a.Git.CommitDetails(ctx, repo.Path, sha)
+	details, err := a.Git.CommitDetails(ctx, repoPath, sha)
 	if err != nil {
 		return AIPreviewPayload{}, err
 	}
-	diffSummary, err := a.Git.DiffCommitVsParent(ctx, repo.Path, sha)
+	diffSummary, err := a.Git.DiffCommitVsParent(ctx, repoPath, sha)
 	if err != nil {
 		return AIPreviewPayload{}, err
 	}
-	rules := ai.LoadRepoRules(repo.Path)
+	rules := ai.LoadRepoRules(repoPath)
 	_, _, replyLang, _ := a.resolveProviderChain(ctx, workspaceID, repoID)
 
 	sys := assembleSystemPrompt(
@@ -234,13 +234,13 @@ type PaletteIntent struct {
 
 // BuildPaletteIntentPreview builds a scrubbed preview translating natural language into a GitWave palette intent.
 func (a *AppContext) BuildPaletteIntentPreview(ctx context.Context, workspaceID, repoID, query string) (AIPreviewPayload, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return AIPreviewPayload{}, err
 	}
-	branches, _ := a.Git.ListBranches(ctx, repo.Path)
-	wc, _ := a.Git.Status(ctx, repo.Path, repo.ID)
-	page, _ := a.Git.CommitLogPage(ctx, repo.Path, gitcli.HistoryPageOptions{Limit: 12})
+	branches, _ := a.Git.ListBranches(ctx, repoPath)
+	wc, _ := a.Git.Status(ctx, repoPath, repoID)
+	page, _ := a.Git.CommitLogPage(ctx, repoPath, gitcli.HistoryPageOptions{Limit: 12})
 
 	var activeBranch string
 	var branchNames []string
@@ -270,7 +270,7 @@ func (a *AppContext) BuildPaletteIntentPreview(ctx context.Context, workspaceID,
 		}
 	}
 
-	rules := ai.LoadRepoRules(repo.Path)
+	rules := ai.LoadRepoRules(repoPath)
 	_, _, replyLang, _ := a.resolveProviderChain(ctx, workspaceID, repoID)
 
 	baseSys := `Convert the user's request into a single JSON object matching this schema:

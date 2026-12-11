@@ -106,8 +106,8 @@ func Run(appCtx *app.AppContext) error {
 		st.CheckGitVersion()
 		st.LoadWorkspaces("")
 
-		if appCtx != nil && appCtx.Sysmon != nil {
-			appCtx.Sysmon.Start(2*time.Second, func(snap sysmon.Snapshot) {
+		if appCtx != nil {
+			appCtx.MonitorResources(2*time.Second, func(snap sysmon.Snapshot) {
 				st.Post(func() {
 					st.ResourceUsage.Set(snap)
 				})

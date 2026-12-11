@@ -29,11 +29,13 @@ type AppContext struct {
 	Secrets    keychain.Store
 	Proxy      *proxy.Manager
 	SSH        *ssh.Manager
-	ExtTools   *exttools.Registry
-	Watcher    *watcher.RepoWatcher
-	Sysmon     *sysmon.Sampler
+	extTools   *exttools.Registry
+	watcher    *watcher.RepoWatcher
+	sysmon     *sysmon.Sampler
 	Logger     *slog.Logger
 
+	lifetime    context.Context
+	cancel      context.CancelFunc
 	logCloser   io.Closer
 	stateDir    string
 	aiPreviews  *PreviewStore
@@ -105,7 +107,9 @@ func NewAppContext(opts Options) (*AppContext, error) {
 		logger = slog.Default()
 	}
 
+	lifetime, cancel := context.WithCancel(context.Background())
 	ctx := &AppContext{
+		lifetime: lifetime, cancel: cancel,
 		Workspaces:  opts.Workspaces,
 		Settings:    opts.Settings,
 		Git:         gitCli,
@@ -113,9 +117,9 @@ func NewAppContext(opts Options) (*AppContext, error) {
 		Secrets:     secrets,
 		Proxy:       proxyMgr,
 		SSH:         sshMgr,
-		ExtTools:    ext,
-		Watcher:     rw,
-		Sysmon:      sm,
+		extTools:    ext,
+		watcher:     rw,
+		sysmon:      sm,
 		Logger:      logger,
 		logCloser:   opts.LogCloser,
 		stateDir:    opts.StateDir,
@@ -132,16 +136,27 @@ func NewAppContext(opts Options) (*AppContext, error) {
 	return ctx, nil
 }
 
+// Lifetime is canceled before Close starts tearing down application services.
+func (a *AppContext) Lifetime() context.Context {
+	if a == nil || a.lifetime == nil {
+		return context.Background()
+	}
+	return a.lifetime
+}
+
 // Close cleanly shuts down watchers, sampling, persistent Git pools, and log writers.
 func (a *AppContext) Close() error {
 	var firstErr error
 	a.closeOnce.Do(func() {
-		a.syncCancels.Close()
-		if a.Sysmon != nil {
-			a.Sysmon.Stop()
+		if a.cancel != nil {
+			a.cancel()
 		}
-		if a.Watcher != nil {
-			if err := a.Watcher.Close(); err != nil && firstErr == nil {
+		a.syncCancels.Close()
+		if a.sysmon != nil {
+			a.sysmon.Stop()
+		}
+		if a.watcher != nil {
+			if err := a.watcher.Close(); err != nil && firstErr == nil {
 				firstErr = err
 			}
 		}

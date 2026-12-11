@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/ui/branches"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
@@ -121,9 +122,10 @@ func Navigator(st *state.AppState) {
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
 				).Children(func() {
 					icons.Render(icons.Folder, 13)
-					ui.Show(func() bool { return st.DirtyRepoIDs.Get()[repo.ID] }, func() {
+					ui.Show(func() bool { return st.RepoChanges.Get()[repo.ID] == app.ChangesPresent }, func() {
 						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning))
 					})
+					ui.Show(func() bool { v, ok := st.RepoChanges.Get()[repo.ID]; return ok && v == app.ChangesUnknown }, func() { ui.Badge("?").Tooltip(st.Locale.TR("quitGuard.statusUnknown")) })
 					ui.Text(label).Style(
 						s.FontSize(12),
 						s.SingleLine(true),
@@ -163,8 +165,8 @@ func Navigator(st *state.AppState) {
 					m.Separator()
 					m.Item(st.Locale.T("common.refresh")).OnClick(func() { st.SelectRepo(repo.ID) })
 					m.Item(st.Locale.T("menu.repository.openFolder")).Disabled(st.Ctx == nil || repo.Status != domain.RepoStatusActive).OnClick(func() {
-						if st.Ctx != nil && st.Ctx.ExtTools != nil {
-							_ = st.Ctx.ExtTools.OpenInFileManager(repo.Path)
+						if st.Ctx != nil && st.Ctx.HasExternalTools() {
+							_ = st.Ctx.OpenInFileManager(repo.Path)
 						}
 					})
 					m.Item(st.Locale.T("menu.repository.openEditor")).Disabled(st.Ctx == nil || repo.Status != domain.RepoStatusActive).OnClick(func() {

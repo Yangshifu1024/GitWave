@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -91,7 +90,7 @@ func renderGeneralSection(st *state.AppState, sig *settingsSignals, toast func(s
 					st.OnAutoRefreshChanged(enabled, sec)
 				}
 				if st.Ctx != nil {
-					_ = st.Ctx.SaveAutoRefreshConfig(context.Background(), appRefreshConfig(enabled, sec))
+					st.ShowError(st.Ctx.SaveAutoRefreshConfig(st.Ctx.Lifetime(), appRefreshConfig(enabled, sec)))
 				}
 				toast(st.Locale.T("settings.refreshSaved"))
 			}
@@ -110,7 +109,7 @@ func renderGeneralSection(st *state.AppState, sig *settingsSignals, toast func(s
 
 			ui.Switch(st.ShowResources, st.Locale.T("settings.general.showResourceUsageCheckbox")).Style(bodyStyle(st)).OnChange(func() {
 				if st.Ctx != nil {
-					_ = st.Ctx.SavePreference(context.Background(), domain.ShowResourceUsageKey, st.ShowResources.Peek())
+					st.SavePreference(domain.ShowResourceUsageKey, st.ShowResources.Peek())
 				}
 			})
 			ui.Text(st.Locale.TR("settings.general.showResourceUsageHint")).Style(hintStyle(st))
@@ -125,7 +124,7 @@ func renderGeneralSection(st *state.AppState, sig *settingsSignals, toast func(s
 					st.OnAutoUpdateChanged(enabled)
 				}
 				if st.Ctx != nil {
-					_ = st.Ctx.SavePreference(context.Background(), domain.AutoUpdateKey, enabled)
+					st.SavePreference(domain.AutoUpdateKey, enabled)
 				}
 			})
 			ui.Text(st.Locale.TR("settings.general.updatesHint")).Style(hintStyle(st))
@@ -155,7 +154,7 @@ func renderGeneralSection(st *state.AppState, sig *settingsSignals, toast func(s
 					}
 					sig.errBanner.Set("")
 					offline := repoOfflineSig.Peek()
-					if err := st.Ctx.SetRepoOffline(context.Background(), ws.ID, repo.ID, offline); err != nil {
+					if err := st.Ctx.SetRepoOffline(st.Ctx.Lifetime(), ws.ID, repo.ID, offline); err != nil {
 						reportErr(err)
 						return
 					}
@@ -203,13 +202,13 @@ func renderAppearanceSection(st *state.AppState, sig *settingsSignals, toast fun
 			sig.monoSize.Set(monoNorm)
 		}
 		if st.Ctx != nil {
-			_ = st.Ctx.SavePreference(context.Background(), domain.FontSans.Key(), sansFont)
+			st.SavePreference(domain.FontSans.Key(), sansFont)
 			if uiNorm != "" {
-				_ = st.Ctx.SavePreference(context.Background(), domain.GoFontSansSizeKey, uiNorm)
+				st.SavePreference(domain.GoFontSansSizeKey, uiNorm)
 			}
-			_ = st.Ctx.SavePreference(context.Background(), domain.FontMono.Key(), monoFont)
+			st.SavePreference(domain.FontMono.Key(), monoFont)
 			if monoNorm != "" {
-				_ = st.Ctx.SavePreference(context.Background(), domain.FontMonoSize.Key(), monoNorm)
+				st.SavePreference(domain.FontMonoSize.Key(), monoNorm)
 			}
 		}
 		toast(st.Locale.T("settings.appearance.saved"))
@@ -295,7 +294,7 @@ func renderShortcutsSection(st *state.AppState, toast func(string)) {
 				next[i] = val.Accelerator()
 				st.Shortcuts.Set(next)
 				if st.Ctx != nil {
-					_ = st.Ctx.SavePreference(context.Background(), domain.GoShortcutsKey, next)
+					st.SavePreference(domain.GoShortcutsKey, next)
 				}
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -316,7 +315,7 @@ func renderShortcutsSection(st *state.AppState, toast func(string)) {
 				resetting = false
 				st.Shortcuts.Set(domain.DefaultShortcuts)
 				if st.Ctx != nil {
-					_ = st.Ctx.SavePreference(context.Background(), domain.GoShortcutsKey, domain.DefaultShortcuts)
+					st.SavePreference(domain.GoShortcutsKey, domain.DefaultShortcuts)
 				}
 				toast(st.Locale.T("settings.shortcuts.resetDone"))
 			})

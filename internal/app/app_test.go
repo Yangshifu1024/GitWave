@@ -325,3 +325,26 @@ func TestAppNicknameResetAndAIPaletteExplain(t *testing.T) {
 		t.Fatalf("ResetCommit soft: %v", err)
 	}
 }
+
+func TestProbeRepoChangesReusesSnapshotAndMarksFailuresUnknown(t *testing.T) {
+	a := setupTestApp(t)
+	repos := []domain.RepoRef{
+		{ID: "selected", Path: filepath.Join(t.TempDir(), "removed-after-status"), Status: domain.RepoStatusActive},
+		{ID: "unreadable", Path: t.TempDir(), Status: domain.RepoStatusActive},
+		{ID: "clean", Path: t.TempDir(), Status: domain.RepoStatusActive},
+		{ID: "dirty", Path: t.TempDir(), Status: domain.RepoStatusActive},
+	}
+	runGit(t, repos[2].Path, "init")
+	runGit(t, repos[3].Path, "init")
+	untracked := filepath.Join(repos[3].Path, "new", "deep")
+	if err := os.MkdirAll(untracked, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(untracked, "f"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.ProbeRepoChanges(context.Background(), repos, "selected", app.ChangesPresent)
+	if err == nil || got["selected"] != app.ChangesPresent || got["unreadable"] != app.ChangesUnknown || got["clean"] != app.ChangesClean || got["dirty"] != app.ChangesPresent {
+		t.Fatal(got, err)
+	}
+}

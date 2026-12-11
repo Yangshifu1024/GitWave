@@ -83,16 +83,16 @@ func (a *AppContext) AddLocalRepos(ctx context.Context, workspaceID string, path
 
 // RemoveRepo removes a repository reference from a workspace and closes its cached Git pool.
 func (a *AppContext) RemoveRepo(ctx context.Context, workspaceID, repoID string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err == nil && a.Git != nil && a.Git.CatFile() != nil {
-		a.Git.CatFile().CloseRepo(repo.Path)
+		a.Git.CatFile().CloseRepo(repoPath)
 	}
 	return a.Workspaces.RemoveRepo(ctx, workspaceID, repoID)
 }
 
 // RelinkRepo updates the local path of a missing repository after verifying it is a valid Git tree.
 func (a *AppContext) RelinkRepo(ctx context.Context, workspaceID, repoID, newPath string) error {
-	if _, _, err := a.resolveRepo(ctx, workspaceID, repoID); err != nil {
+	if _, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID); err != nil {
 		return err
 	}
 	clean := canonicalRepoPath(newPath)

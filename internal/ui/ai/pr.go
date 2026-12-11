@@ -109,8 +109,8 @@ func PRDialog(st *state.AppState) {
 					return st.Locale.R("commits.pr.urlLabel", i18n.P("url", resultURL.Get()))
 				}).Style(kit.MonoSmall, s.TextColor(s.Palette.Accent), s.Grow(1), s.SingleLine(true))
 				ui.Button(st.Locale.TR("common.open")).OnClick(func() {
-					if st.Ctx != nil && st.Ctx.ExtTools != nil {
-						_ = st.Ctx.ExtTools.OpenURL(resultURL.Peek())
+					if st.Ctx != nil && st.Ctx.HasExternalTools() {
+						_ = st.Ctx.OpenURL(resultURL.Peek())
 					}
 				})
 			})
