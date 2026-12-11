@@ -29,11 +29,13 @@ import (
 type HistoryPageOptions struct {
 	// Session owns walks that should end when their view or filter closes.
 	Session *HistorySession
-	Limit   int
-	Cursor  string
-	Query   string
-	Author  string
-	Path    string
+	// Start restricts traversal to this commit and its ancestors.
+	Start  string
+	Limit  int
+	Cursor string
+	Query  string
+	Author string
+	Path   string
 }
 
 // historySHAPattern rejects revision arguments that are not commit ids.
@@ -143,6 +145,7 @@ const historyReadAhead = 4
 // stay separate fields so a newline inside one of them cannot alias another.
 type historyLogWalkKey struct {
 	session *HistorySession
+	start   string
 	repo    string
 	fp      string
 	query   string
@@ -206,6 +209,9 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 	limit := opts.Limit
 	if limit <= 0 {
 		limit = 200
+	}
+	if opts.Start != "" && !acceptHistorySHA(opts.Start) {
+		return domain.CommitPage{}, domain.NewProtocolError(errcodes.GitInvalidOID, "Invalid history starting commit.")
 	}
 	if opts.Path != "" {
 		if err := RejectEscapingSyntax(opts.Path); err != nil {
@@ -407,7 +413,7 @@ func (w *historyLogWalk) touch() {
 }
 
 func (w *historyLogWalk) same(repo, fp string, opts HistoryPageOptions) bool {
-	return w.key.session == opts.Session && w.repo == repo && w.fp == fp && w.query == opts.Query && w.author == opts.Author && w.path == opts.Path
+	return w.key.start == opts.Start && w.key.session == opts.Session && w.repo == repo && w.fp == fp && w.query == opts.Query && w.author == opts.Author && w.path == opts.Path
 }
 
 func (w *historyLogWalk) markStarted() {
@@ -893,7 +899,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	key := historyLogWalkKey{session: opts.Session, repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
+	key := historyLogWalkKey{start: opts.Start, session: opts.Session, repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
 	historyOrdMu.Lock()
 	if opts.Session != nil && opts.Session.closed {
 		historyOrdMu.Unlock()
@@ -917,6 +923,9 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 		return nil, errWalkStale
 	}
 	var walk *historyLogWalk
+	if opts.Start != "" {
+		snap.roots = []string{opts.Start}
+	}
 	if len(filterHistorySHAs(snap.roots)) == 0 {
 		walk = newEmptyHistoryWalk(key)
 	} else {

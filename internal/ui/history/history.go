@@ -52,6 +52,9 @@ func View(st *state.AppState) {
 			}
 			searchTimer = time.AfterFunc(250*time.Millisecond, func() {
 				st.Post(func() {
+					if !rs.HistorySearchOpen.Peek() || rs.SearchQuery.Peek() != q || st.ActiveRepoID.Peek() != rs.RepoID {
+						return
+					}
 					if ws := st.ActiveWorkspace.Peek(); ws != nil {
 						st.RunHistorySearch(ws.ID, rs.RepoID, q, "", true)
 					}
@@ -221,6 +224,13 @@ func View(st *state.AppState) {
 		topPane := func() {
 			ui.Column().Style(kit.FillAll).Children(func() {
 				collapsibleSearch()
+				ui.Show(func() bool { return rs.HistoryStart.Get() != "" }, func() {
+					ui.Button(st.Locale.TR("app.workbench.backToHistory")).OnClick(func() {
+						if ws := st.ActiveWorkspace.Peek(); ws != nil {
+							st.RestoreHistory(ws.ID, rs.RepoID)
+						}
+					})
+				})
 
 				// Table Header Row (responsive columns + globally aligned Graph column)
 				RenderGraphHeader(st, rs, func() float32 { return winSize.Get().Width })
@@ -250,13 +260,15 @@ func View(st *state.AppState) {
 				type locateKey struct {
 					seq   uint64
 					sha   string
-					count int
+					index int
 				}
 				ui.Watch(func() locateKey {
+					rs.Commits.Get()
+					sha := rs.LocateCommitSHA.Get()
 					return locateKey{
 						seq:   rs.LocateCommitSeq.Get(),
-						sha:   rs.LocateCommitSHA.Get(),
-						count: len(rs.Commits.Get()),
+						sha:   sha,
+						index: rs.Commits.Index(sha),
 					}
 				}, func(cur, _ locateKey) {
 					scrollPending(cur.seq, cur.sha)

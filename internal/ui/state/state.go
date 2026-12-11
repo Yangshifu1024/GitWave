@@ -161,6 +161,9 @@ type RepoUIState struct {
 	MaxGraphLane         *ui.Memo[int]
 	FixupCommitCount     *ui.Memo[int]
 	graphSession         *gitcli.HistorySession
+	pendingLocate        *gitcli.HistorySession
+	historyBookmark      *historyBookmark
+	HistoryStart         *ui.Signal[string]
 	searchSession        *gitcli.HistorySession
 	HistoryCursor        *ui.Signal[string]
 	HistoryHasMore       *ui.Signal[bool]
@@ -249,6 +252,7 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		Commits:               commits,
 		MaxGraphLane:          maxLane,
 		FixupCommitCount:      fixupCount,
+		HistoryStart:          ui.NewSignal(""),
 		HistoryCursor:         ui.NewSignal(""),
 		HistoryHasMore:        ui.NewSignal(false),
 		HistoryLoadingMore:    ui.NewSignal(false),

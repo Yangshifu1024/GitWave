@@ -50,6 +50,7 @@
       "time": "时间"
     },
     "workbench": {
+      "backToHistory": "返回完整历史",
       "displayDiff": "差异",
       "unified": "统一视图",
       "sideBySide": "并排视图",
