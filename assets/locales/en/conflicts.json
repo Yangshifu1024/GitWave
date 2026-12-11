@@ -25,6 +25,7 @@
     "explain": "Explain",
     "explainTitle": "AI explain (advice only)",
     "explainFallback": "Primary AI provider failed — response served by {{provider}}",
+    "keepDeletion": "Keep deletion",
     "markResolved": "Mark resolved",
     "sides": {
       "ours": "Ours",

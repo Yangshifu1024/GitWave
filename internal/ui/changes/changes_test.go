@@ -548,3 +548,17 @@ func TestDiscardHelpersAndDefensiveFiltering(t *testing.T) {
 		t.Fatal("expected confirmDiscardFiles to ignore non-discardable files")
 	}
 }
+
+func TestConflictSaveRequiresSuccessfulReadOfSelectedPath(t *testing.T) {
+	for _, tc := range []struct {
+		selected, loaded string
+		blocks           int
+		want             bool
+	}{
+		{"missing.txt", "", 0, false}, {"next.txt", "last.txt", 0, false}, {"same.txt", "same.txt", 1, false}, {"empty.txt", "empty.txt", 0, true},
+	} {
+		if got := conflictReady(tc.selected, tc.loaded, tc.blocks); got != tc.want {
+			t.Errorf("conflictReady(%q,%q,%d)=%v", tc.selected, tc.loaded, tc.blocks, got)
+		}
+	}
+}

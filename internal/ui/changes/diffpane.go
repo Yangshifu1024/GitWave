@@ -189,7 +189,7 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 				}
 			}
 
-			RenderDomainFileDiff(st, rs, fDiff, staged, partialFn)
+			renderDomainFileDiff(st, rs, fDiff, staged, partialFn, prev.DiscardToken)
 		})
 	})
 }
@@ -208,6 +208,10 @@ func RenderDomainFileDiff(
 	staged bool,
 	onPartial func(hunkIdx int, selectedLines []int),
 ) {
+	renderDomainFileDiff(st, rs, fDiff, staged, onPartial, "")
+}
+
+func renderDomainFileDiff(st *state.AppState, rs *state.RepoUIState, fDiff domain.FileDiff, staged bool, onPartial func(int, []int), discardToken string) {
 	fp := toEditorFilePatch(fDiff)
 
 	// Re-mount DiffView cleanly whenever layout or theme mode changes so colors & separators stay in sync.
@@ -257,7 +261,7 @@ func RenderDomainFileDiff(
 		}
 		ds.SetPatch(fp)
 		if onPartial != nil {
-			canDiscardHunk := !staged && (fDiff.Untracked == nil || !*fDiff.Untracked)
+			canDiscardHunk := discardToken != "" && !staged && (fDiff.Untracked == nil || !*fDiff.Untracked)
 			ds.RenderHunkActions = func(bar ui.Element, a *editor.DiffHunkActions) {
 				hunkIdx := a.Index
 				bar.Style(s.Direction(s.Horizontal), s.Gap(4)).Children(func() {
@@ -286,7 +290,7 @@ func RenderDomainFileDiff(
 								st.Locale.T("changes.action.discard"),
 								true,
 								func() {
-									discardPartialHunk(st, ws.ID, rs.RepoID, fDiff.Path, hunkIdx)
+									discardPartialHunk(st, ws.ID, rs.RepoID, fDiff.Path, patch.Selection{Token: discardToken, Hunk: hunkIdx})
 								},
 							)
 						})
@@ -479,20 +483,9 @@ func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, s
 	})
 }
 
-func discardPartialHunk(st *state.AppState, wsID, repoID, relPath string, hunkIdx int) {
+func discardPartialHunk(st *state.AppState, wsID, repoID, relPath string, selection patch.Selection) {
 	state.RunTask(st, "partial-discard:"+repoID, func(ctx context.Context) (struct{}, error) {
-		prev, err := st.Ctx.PreviewPartial(ctx, wsID, repoID, relPath, false)
-		if err != nil {
-			return struct{}{}, err
-		}
-		if hunkIdx < 0 || hunkIdx >= len(prev.Hunks) {
-			return struct{}{}, fmt.Errorf("hunk index %d out of range", hunkIdx)
-		}
-		return struct{}{}, st.Ctx.DiscardPartial(ctx, wsID, repoID, relPath, patch.Selection{
-			Token: prev.Token,
-			Hunk:  hunkIdx,
-			Lines: patch.AllHunkLineIndices(prev.Hunks[hunkIdx]),
-		})
+		return struct{}{}, st.Ctx.DiscardPartial(ctx, wsID, repoID, relPath, selection)
 	}, func(_ struct{}, err error) {
 		if err != nil {
 			st.ShowError(err)

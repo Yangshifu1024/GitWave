@@ -152,7 +152,8 @@ type RepoUIState struct {
 
 	CommitMessage     *ui.Signal[string]
 	CommitDraftBackup *ui.Signal[string]
-	AmendTargetSHA    *ui.Signal[string]
+	AmendTarget       *ui.Signal[gitcli.AmendTarget]
+	CommitPending     *ui.Signal[bool]
 	CommitSubject     *ui.Signal[string]
 	CommitBody        *ui.Signal[string]
 	CommitAmend       *ui.Signal[bool]
@@ -241,7 +242,8 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		InlineExplainLine:     ui.NewSignal(0),
 		CommitMessage:         ui.NewSignal(""),
 		CommitDraftBackup:     ui.NewSignal(""),
-		AmendTargetSHA:        ui.NewSignal(""),
+		AmendTarget:           ui.NewSignal(gitcli.AmendTarget{}),
+		CommitPending:         ui.NewSignal(false),
 		CommitSubject:         ui.NewSignal(""),
 		CommitBody:            ui.NewSignal(""),
 		CommitAmend:           ui.NewSignal(false),
