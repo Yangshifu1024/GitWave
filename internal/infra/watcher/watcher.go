@@ -235,6 +235,7 @@ func (w *RepoWatcher) loop(
 	gitDir := resolveGitDir(repoPath)
 	notify := false
 	rescan := false
+	invalidated := map[string]bool{}
 	var timer *time.Timer
 	var timerC <-chan time.Time
 
@@ -276,7 +277,7 @@ func (w *RepoWatcher) loop(
 				continue
 			}
 			if wasDir && ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-				delete(watchedDirs, cleanName)
+				invalidated[cleanName] = true
 				rescan = true
 			}
 			if !rescan && ev.Op&fsnotify.Create != 0 {
@@ -299,7 +300,8 @@ func (w *RepoWatcher) loop(
 			timerC = nil
 			if rescan {
 				matcher = loadIgnoreMatcher(repoPath)
-				syncWorktreeDirs(fw, matcher, watchedDirs)
+				syncWorktreeDirs(fw, matcher, watchedDirs, invalidated)
+				clear(invalidated)
 				rescan = false
 			}
 			if notify && !w.isSuppressed() && onChange != nil {
@@ -480,20 +482,34 @@ func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[st
 	return dirs, worktreeDirs
 }
 
-func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]struct{}) {
+func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]struct{}, invalidated map[string]bool) {
 	wanted := make(map[string]struct{}, len(matcher.dirs))
 	for _, dir := range matcher.dirs {
 		wanted[dir] = struct{}{}
+
+	}
+	for existing := range watched {
+		_, keep := wanted[existing]
+		for dir := existing; keep && len(invalidated) > 0; dir = filepath.Dir(dir) {
+			if invalidated[dir] {
+				keep = false
+				break
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+		if !keep {
+			_ = fw.Remove(existing)
+			delete(watched, existing)
+		}
+	}
+	// Remove old names before adding new names for the same directory inode.
+	for _, dir := range matcher.dirs {
 		if _, exists := watched[dir]; !exists {
 			if fw.Add(dir) == nil {
 				watched[dir] = struct{}{}
 			}
-		}
-	}
-	for existing := range watched {
-		if _, ok := wanted[existing]; !ok {
-			_ = fw.Remove(existing)
-			delete(watched, existing)
 		}
 	}
 }
