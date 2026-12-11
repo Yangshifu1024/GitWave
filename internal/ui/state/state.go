@@ -160,6 +160,8 @@ type RepoUIState struct {
 	Commits              *HistoryList
 	MaxGraphLane         *ui.Memo[int]
 	FixupCommitCount     *ui.Memo[int]
+	graphSession         *gitcli.HistorySession
+	searchSession        *gitcli.HistorySession
 	HistoryCursor        *ui.Signal[string]
 	HistoryHasMore       *ui.Signal[bool]
 	HistoryLoadingMore   *ui.Signal[bool]

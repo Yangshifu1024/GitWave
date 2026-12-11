@@ -12,7 +12,6 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
-	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/ai"
 	"github.com/Yangshifu1024/GitWave/internal/ui/branches"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
@@ -65,14 +64,11 @@ func CommandPalette(st *state.AppState) {
 			searchTimer.Stop()
 		}
 		searchTimer = time.AfterFunc(220*time.Millisecond, func() {
-			state.RunTask(st, "pal-commits:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
-				return st.Ctx.GetCommitPage(ctx, wsID, repoID, gitcli.HistoryPageOptions{
-					Limit: 12,
-					Query: trimmed,
-				})
-			}, func(page domain.CommitPage, err error) {
+			state.RunTask(st, "pal-commits:"+repoID, func(ctx context.Context) ([]domain.CommitSummary, error) {
+				return st.Ctx.GetCommitLog(ctx, wsID, repoID, 12, trimmed)
+			}, func(commits []domain.CommitSummary, err error) {
 				if err == nil {
-					commitMatches.Set(page.Commits)
+					commitMatches.Set(commits)
 				}
 			})
 		})

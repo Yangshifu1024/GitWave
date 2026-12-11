@@ -120,8 +120,7 @@ func View(st *state.AppState) {
 					if !next {
 						stopSearchTimer()
 						rs.SearchQuery.Set("")
-						rs.HistorySearchResults.Set(nil)
-						rs.HistorySearchMatched.Set(nil)
+						st.ClearHistorySearch(rs.RepoID)
 					}
 				})
 			})
@@ -154,8 +153,7 @@ func View(st *state.AppState) {
 								stopSearchTimer()
 								rs.HistorySearchOpen.Set(false)
 								rs.SearchQuery.Set("")
-								rs.HistorySearchResults.Set(nil)
-								rs.HistorySearchMatched.Set(nil)
+								st.ClearHistorySearch(rs.RepoID)
 								return true
 							}
 							return false
@@ -165,8 +163,7 @@ func View(st *state.AppState) {
 						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(func() {
 							stopSearchTimer()
 							rs.SearchQuery.Set("")
-							rs.HistorySearchResults.Set(nil)
-							rs.HistorySearchMatched.Set(nil)
+							st.ClearHistorySearch(rs.RepoID)
 						})
 					})
 
