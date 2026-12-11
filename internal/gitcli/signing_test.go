@@ -260,12 +260,6 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 	if err != nil {
 		t.Skip("ssh-add unavailable")
 	}
-	dir, c := initTestRepo(t)
-	key := testSSHSigning(t, dir)
-	public, err := os.ReadFile(key + ".pub")
-	if err != nil {
-		t.Fatal(err)
-	}
 	out, err := exec.Command(agent, "-s").Output()
 	if err != nil {
 		t.Skipf("cannot start isolated ssh-agent: %v", err)
@@ -290,6 +284,12 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", socket)
 	t.Setenv("SSH_AGENT_PID", pid)
 	defer func() { _ = exec.Command(agent, "-k").Run() }()
+	dir, c := initTestRepo(t)
+	key := testSSHSigning(t, dir)
+	public, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command(add, key).CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
