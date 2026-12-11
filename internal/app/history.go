@@ -27,11 +27,11 @@ func (a *AppContext) GetCommitPage(ctx context.Context, workspaceID, repoID stri
 
 // VerifyCommitSignature checks the signature on one selected commit.
 func (a *AppContext) VerifyCommitSignature(ctx context.Context, workspaceID, repoID, sha string) (*domain.CommitSignature, error) {
-	_, r, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.VerifyCommitSignature(ctx, r.Path, sha)
+	return a.Git.VerifyCommitSignature(ctx, repoPath, sha)
 }
 
 // GetCommitDetails loads full commit message and file change summaries for sha.

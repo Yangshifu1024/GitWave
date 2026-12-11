@@ -34,8 +34,8 @@ type AppContext struct {
 	sysmon     *sysmon.Sampler
 	Logger     *slog.Logger
 
-	lifetime    context.Context
-	cancel      context.CancelFunc
+	lifetime       context.Context
+	cancel         context.CancelFunc
 	undoLocks      *gitcli.RepoLocker
 	undoObserverMu sync.RWMutex
 	undoObserver   func(string, RefChange)
