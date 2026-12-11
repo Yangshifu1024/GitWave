@@ -53,7 +53,23 @@ jobs:
       - name: Go tests
         env:
           NO_PROXY: 127.0.0.1
-        run: go test -mod=readonly -count=1 ./...
+        shell: bash
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if go test -mod=readonly -count=1 ./... 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          python3 - "$log" <<'PYREPORT'
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for i, line in enumerate(lines):
+              if line.startswith(("--- FAIL:", "panic:", "fatal error:")):
+                  text = "\n".join(lines[i:i+6]).replace("%", "%25").replace("\n", "%0A")
+                  print("::error::" + text[:3500])
+          PYREPORT
+          exit 1
       - name: Check translations
         run: python assets/locales/check.py
       - name: Go race detector
