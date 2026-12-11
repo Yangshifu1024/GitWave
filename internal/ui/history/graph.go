@@ -425,7 +425,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 	}).OnClick(func() {
 		if ws := st.ActiveWorkspace.Peek(); ws != nil {
-			if ui.Current().Modifiers()&(ui.Cmd|ui.Ctrl) != 0 {
+			if ui.Current().Modifiers()&ui.Cmd != 0 {
 				first := rs.SelectedCommit.Peek()
 				if i := rs.Commits.Index(first); i >= 0 && first != c.SHA {
 					if i < it.Index {
