@@ -76,7 +76,11 @@ func TestBulkDiscardStartsRestoreBeforeRemovingUntracked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	t.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("close Git client: %v", err)
+		}
+	})
 	if err := c.DiscardWorktreeChanges(t.Context(), dir, paths); err == nil {
 		t.Fatal("expected checkout error")
 	}

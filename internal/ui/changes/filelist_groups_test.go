@@ -71,7 +71,11 @@ func TestUnstageRenamePreservesUnrelatedIndexChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	t.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("close Git client: %v", err)
+		}
+	})
 	wc, err := c.Status(t.Context(), dir, "repo")
 	if err != nil {
 		t.Fatal(err)
