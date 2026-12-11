@@ -176,13 +176,26 @@ func TestOpenPGPSigning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gpgHome := keyHome
+	if runtime.GOOS == "windows" {
+		// Git for Windows ships MSYS GnuPG, which resolves GNUPGHOME as a
+		// POSIX path. Native Windows GnuPG uses the original path.
+		cygpath := filepath.Join(filepath.Dir(prog), "cygpath.exe")
+		if _, err := os.Stat(cygpath); err == nil {
+			out, err := exec.Command(cygpath, "-u", keyHome).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			gpgHome = strings.TrimSpace(string(out))
+		}
+	}
 	t.Cleanup(func() {
 		if cmd, err := exec.LookPath("gpgconf"); err == nil {
-			_ = exec.Command(cmd, "--homedir", keyHome, "--kill", "gpg-agent").Run()
+			_ = exec.Command(cmd, "--homedir", gpgHome, "--kill", "gpg-agent").Run()
 		}
 		_ = os.RemoveAll(keyHome)
 	})
-	t.Setenv("GNUPGHOME", keyHome)
+	t.Setenv("GNUPGHOME", gpgHome)
 	if out, err := exec.Command(prog, "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key", "Test <test@example.com>", "ed25519", "sign", "1d").CombinedOutput(); err != nil {
 		t.Fatal(string(out), err)
 	}
@@ -260,12 +273,6 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 	if err != nil {
 		t.Skip("ssh-add unavailable")
 	}
-	dir, c := initTestRepo(t)
-	key := testSSHSigning(t, dir)
-	public, err := os.ReadFile(key + ".pub")
-	if err != nil {
-		t.Fatal(err)
-	}
 	out, err := exec.Command(agent, "-s").Output()
 	if err != nil {
 		t.Skipf("cannot start isolated ssh-agent: %v", err)
@@ -290,6 +297,12 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", socket)
 	t.Setenv("SSH_AGENT_PID", pid)
 	defer func() { _ = exec.Command(agent, "-k").Run() }()
+	dir, c := initTestRepo(t)
+	key := testSSHSigning(t, dir)
+	public, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command(add, key).CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
