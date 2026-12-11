@@ -667,7 +667,6 @@ func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64
 		s.cancels[key] = cancel
 	} else {
 		delete(s.cancels, key)
-		delete(s.gens, key)
 	}
 	s.genMu.Unlock()
 	return gen
@@ -685,7 +684,8 @@ func (s *AppState) clearCancel(key string, gen uint64) {
 // CancelTask cancels any in-flight RunTask sharing key and advances its generation
 // so any late completion callback is discarded.
 func (s *AppState) CancelTask(key string) {
-	s.startGeneration(key, nil)
+	gen := s.startGeneration(key, nil)
+	s.clearCancel(key, gen)
 }
 
 // RunTask executes work asynchronously in a background goroutine, cancelling any in-flight

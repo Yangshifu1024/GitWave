@@ -71,8 +71,10 @@ func TestUndoConfirmationFollowsSelectedRepository(t *testing.T) {
 		t.Fatal("current repository preview missing")
 	}
 	st.ActiveRepoID.Set("other")
+	key := "apply-undo:" + repo.ID
+	before := st.NextGeneration(key)
 	confirm.OnConfirm()
-	if !st.IsCurrentGeneration("apply-undo:"+repo.ID, 0) {
+	if !st.IsCurrentGeneration(key, before) {
 		t.Fatal("stale confirmation started undo in the old repository")
 	}
 }

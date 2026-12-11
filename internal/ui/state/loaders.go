@@ -285,6 +285,7 @@ func (s *AppState) RefreshActiveRepo() {
 		batch.changes, _ = s.Ctx.ProbeRepoChanges(ctx, ws.Repos, repoID, changes)
 		return batch, nil
 	}, func(batch repoRefresh, _ error) {
+		defer s.clearCancel("history:"+repoID, historyGen)
 		pending := rs.finishRefresh()
 		current := s.ActiveWorkspace.Peek()
 		if current == nil || current.ID != workspaceID || s.ActiveRepoID.Peek() != repoID {
