@@ -84,7 +84,8 @@ func commitSignature(status, signer, fingerprint string, stderr []byte) *domain.
 func signingFailure(res oscommands.Result) error {
 	detail := strings.TrimSpace(string(res.Stderr))
 	msg := strings.ToLower(detail)
-	if res.ExitCode == 0 || !(strings.Contains(msg, "failed to sign") || strings.Contains(msg, "couldn't load public key") || strings.Contains(msg, "could not sign")) {
+	signerFailed := strings.Contains(msg, "failed to sign") || strings.Contains(msg, "couldn't load public key") || strings.Contains(msg, "could not sign")
+	if res.ExitCode == 0 || !signerFailed {
 		return nil
 	}
 	reason := []rune(detail)
