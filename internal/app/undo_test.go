@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,9 @@ func TestUndoRecordedOperations(t *testing.T) {
 			run("config", "user.name", "Undo Test")
 			run("config", "user.email", "undo@example.invalid")
 			run("symbolic-ref", "HEAD", "refs/heads/main")
+			if op == "amend" {
+				run("config", "core.logAllRefUpdates", "false")
+			}
 			write("base")
 			run("commit", "-m", "base")
 			run("switch", "-c", "side")
@@ -177,5 +181,90 @@ func TestUndoRecordedOperations(t *testing.T) {
 				t.Fatal("redo", e, read(target))
 			}
 		})
+	}
+}
+
+func TestUndoChecksForInterleavedRefUpdates(t *testing.T) {
+	a := setupTestApp(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	runGit(t, dir, "config", "user.name", "Undo")
+	runGit(t, dir, "config", "user.email", "undo@example.invalid")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "base")
+	before, err := a.Git.LocalBranchOID(ctx, dir, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = gitcli.WithUndoAction(ctx, "commit")
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("a"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "a")
+	own, err := a.Git.Commit(ctx, dir, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := a.Git.SingleRefMove(ctx, dir, "refs/heads/main", before, own); !ok || err != nil {
+		t.Fatalf("own move missing: %v %v", ok, err)
+	}
+	runGit(t, dir, "commit", "--allow-empty", "-m", "external")
+	after, err := a.Git.LocalBranchOID(ctx, dir, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := a.Git.SingleRefMove(ctx, dir, "refs/heads/main", before, after)
+	if err != nil || ok {
+		t.Fatalf("recorded external ref move: %v, %v", ok, err)
+	}
+}
+
+func TestUndoRepairsPartiallyWrittenCheckout(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires POSIX directory write permissions")
+	}
+	a := setupTestApp(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	runGit(t, dir, "config", "user.name", "Undo")
+	runGit(t, dir, "config", "user.email", "undo@example.invalid")
+	for _, parent := range []string{"aaa", "zzz"} {
+		if err := os.Mkdir(filepath.Join(dir, parent), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(content string) string {
+		for _, parent := range []string{"aaa", "zzz"} {
+			if err := os.WriteFile(filepath.Join(dir, parent, "file"), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runGit(t, dir, "add", "-A")
+		runGit(t, dir, "commit", "-m", content)
+		oid, err := a.Git.LocalBranchOID(ctx, dir, "refs/heads/main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return oid
+	}
+	first := commit("first")
+	second := commit("second")
+	locked := filepath.Join(dir, "zzz")
+	if err := os.Chmod(locked, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+	if err := a.Git.MoveForUndo(ctx, dir, "refs/heads/main", second, first, "rebase", true, false); err == nil {
+		t.Fatal("checkout unexpectedly succeeded")
+	}
+	for _, parent := range []string{"aaa", "zzz"} {
+		raw, err := os.ReadFile(filepath.Join(dir, parent, "file"))
+		if err != nil || string(raw) != "second" {
+			t.Fatalf("partial checkout left %s=%q err=%v", parent, raw, err)
+		}
+	}
+	if oid, err := a.Git.LocalBranchOID(ctx, dir, "refs/heads/main"); err != nil || oid != second {
+		t.Fatal("ref rollback", oid, err)
 	}
 }

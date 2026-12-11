@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
+	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,7 +130,10 @@ func (c *GitClient) MoveForUndo(ctx context.Context, path, ref, from, to, op str
 		if checkout {
 			finish := context.WithoutCancel(ctx)
 			if _, err := run(finish, "read-tree", "-u", "-m", from, to); err != nil {
-				return errors.Join(err, update(finish, to, from, "gitwave: roll back incomplete undo"))
+				if rollbackErr := update(finish, to, from, "gitwave: roll back incomplete undo"); rollbackErr != nil {
+					return errors.Join(err, rollbackErr)
+				}
+				return errors.Join(err, c.restoreInterruptedCheckout(finish, path, from, to))
 			}
 		}
 		return nil
@@ -155,4 +160,61 @@ func checkUndoState(dir string) error {
 		}
 	}
 	return nil
+}
+
+type undoActionKey struct{}
+
+type undoAction struct {
+	message    string
+	deletedOID string
+}
+
+func WithUndoAction(ctx context.Context, op string) context.Context {
+	return context.WithValue(ctx, undoActionKey{}, &undoAction{message: "gitwave " + op + " " + uuid.NewString()})
+}
+func applyUndoAction(ctx context.Context, spec *oscommands.CmdSpec) {
+	if ctx == nil {
+		return
+	}
+	if action, ok := ctx.Value(undoActionKey{}).(*undoAction); ok {
+		// Record the tagged move even when the repository did not previously
+		// retain reflogs. This command-local setting leaves git config intact.
+		spec.Args = append([]string{"-c", "core.logAllRefUpdates=true"}, spec.Args...)
+		spec.Env = oscommands.MergeEnv(spec.Env, "GIT_REFLOG_ACTION="+action.message)
+	}
+}
+
+// SingleRefMove verifies the operation's tagged reflog entry and its predecessor.
+// An external ref move during capture must never be included in our journal.
+func (c *GitClient) SingleRefMove(ctx context.Context, path, ref, before, after string) (bool, error) {
+	action, _ := ctx.Value(undoActionKey{}).(*undoAction)
+	if action == nil {
+		return false, nil
+	}
+	if after == "" { // Git deletes this reflog; verify the full OID reported by git branch.
+		return before != "" && action.deletedOID == before, nil
+	}
+	result, err := c.RunRead(ctx, path, "reflog", "show", "--format=%H%x09%gs", "-2", ref)
+	if err != nil || result.ExitCode != 0 {
+		return false, ClassifyGitError("reflog", result, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(result.Stdout)), "\n")
+	oid, subject, ok := strings.Cut(lines[0], "\t")
+	if !ok || oid != after || !strings.HasPrefix(subject, action.message) {
+		return false, nil
+	}
+	if len(lines) == 1 {
+		if before == "" {
+			return true, nil
+		}
+		// The first reflog entry can have a nonzero old OID when logging
+		// was previously disabled. Git exposes that old OID via @{1}.
+		old, err := c.RunRead(ctx, path, "rev-parse", "--verify", "--quiet", ref+"@{1}")
+		if err != nil {
+			return false, err
+		}
+		return old.ExitCode == 0 && strings.TrimSpace(string(old.Stdout)) == before, nil
+	}
+	old, _, ok := strings.Cut(lines[1], "\t")
+	return ok && old == before, nil
 }

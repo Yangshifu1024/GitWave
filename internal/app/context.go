@@ -36,6 +36,7 @@ type AppContext struct {
 
 	lifetime       context.Context
 	cancel         context.CancelFunc
+	undoLifecycle  undoLifecycle
 	undoLocks      *gitcli.RepoLocker
 	undoObserverMu sync.RWMutex
 	undoObserver   func(string, RefChange)
@@ -155,6 +156,7 @@ func (a *AppContext) Close() error {
 		if a.cancel != nil {
 			a.cancel()
 		}
+		a.stopUndoMutations()
 		a.syncCancels.Close()
 		if a.sysmon != nil {
 			a.sysmon.Stop()

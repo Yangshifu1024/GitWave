@@ -122,9 +122,16 @@ func (c *GitClient) DeleteBranch(ctx context.Context, repoPath, name string, for
 	if force {
 		flag = "-D"
 	}
-	res, err := c.RunWrite(ctx, repoPath, "branch", flag, name)
+	res, err := c.RunWrite(ctx, repoPath, "-c", "core.abbrev=no", "branch", flag, "--", name)
 	if err != nil || res.ExitCode != 0 {
 		return ClassifyGitError("branch", res, err)
+	}
+	if action, ok := ctx.Value(undoActionKey{}).(*undoAction); ok {
+		prefix := "Deleted branch " + name + " (was "
+		message := strings.TrimSpace(string(res.Stdout))
+		if strings.HasPrefix(message, prefix) && strings.HasSuffix(message, ").") {
+			action.deletedOID = strings.TrimSuffix(strings.TrimPrefix(message, prefix), ").")
+		}
 	}
 	return nil
 }

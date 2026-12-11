@@ -227,6 +227,7 @@ func (c *GitClient) runCheckedWrite(ctx context.Context, repoPath string, stdin 
 				_, _ = seeker.Seek(0, io.SeekStart)
 			}
 			spec := c.builder.Build(repoPath, false, false, args...)
+			applyUndoAction(ctx, &spec)
 			spec.Stdin = stdin
 			var runErr error
 			res, runErr = c.runner.Run(ctx, spec)

@@ -108,7 +108,7 @@ func (c *GitClient) commitInner(ctx context.Context, repoPath, message string, e
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // AmendTarget pins the named branch and commit selected in the composer.
@@ -170,7 +170,7 @@ func (c *GitClient) amendCommit(ctx context.Context, repoPath, message string, e
 		}
 		return "", ClassifyGitError("amend", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // FixupCommitMessage formats the subject line matching `git commit --fixup=<sha>`.
@@ -232,7 +232,7 @@ func (c *GitClient) CreateFixupCommit(ctx context.Context, repoPath, targetSHA s
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // Reset moves the checked-out branch to oid using mode ("soft", "mixed", or "hard").
