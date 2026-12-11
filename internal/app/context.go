@@ -34,6 +34,7 @@ type AppContext struct {
 	Sysmon     *sysmon.Sampler
 	Logger     *slog.Logger
 
+	undoLifecycle  undoLifecycle
 	undoLocks      *gitcli.RepoLocker
 	undoObserverMu sync.RWMutex
 	undoObserver   func(string, RefChange)
@@ -140,6 +141,7 @@ func NewAppContext(opts Options) (*AppContext, error) {
 func (a *AppContext) Close() error {
 	var firstErr error
 	a.closeOnce.Do(func() {
+		a.stopUndoMutations()
 		a.syncCancels.Close()
 		if a.Sysmon != nil {
 			a.Sysmon.Stop()

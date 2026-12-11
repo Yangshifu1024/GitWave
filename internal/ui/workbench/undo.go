@@ -15,7 +15,13 @@ func bindUndoToast(st *state.AppState, c *ui.Context) {
 		return
 	}
 	st.Ctx.SetUndoObserver(func(path string, change app.RefChange) {
+		if st.Ctx.UndoClosing() {
+			return
+		}
 		st.Post(func() {
+			if st.Ctx.UndoClosing() {
+				return
+			}
 			repo := st.ActiveRepo()
 			if repo == nil || repo.Path != path {
 				return
@@ -36,6 +42,10 @@ func openUndo(st *state.AppState, redo bool, expected *app.RefChange) {
 	if repo == nil || ws == nil || st.Ctx == nil {
 		return
 	}
+	isCurrentRepo := func() bool {
+		currentWS, currentRepo := st.ActiveWorkspace.Peek(), st.ActiveRepo()
+		return !st.Ctx.UndoClosing() && currentWS != nil && currentWS.ID == ws.ID && currentRepo != nil && currentRepo.ID == repo.ID
+	}
 	label := st.Locale.T("menu.undo.action")
 	if redo {
 		label = st.Locale.T("menu.undo.redo")
@@ -43,6 +53,9 @@ func openUndo(st *state.AppState, redo bool, expected *app.RefChange) {
 	state.RunTask(st, "preview-undo", func(ctx context.Context) (app.UndoPreview, error) {
 		return st.Ctx.PreviewUndo(ctx, ws.ID, repo.ID, redo)
 	}, func(preview app.UndoPreview, err error) {
+		if !isCurrentRepo() {
+			return
+		}
 		if err != nil {
 			st.ShowError(err)
 			return
@@ -61,6 +74,9 @@ func openUndo(st *state.AppState, redo bool, expected *app.RefChange) {
 			desc += "\n" + st.Locale.T("menu.undo.published")
 		}
 		st.OpenConfirm(label, desc, label, true, func() {
+			if !isCurrentRepo() {
+				return
+			}
 			state.RunTask(st, "apply-undo:"+repo.ID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.ApplyUndo(ctx, ws.ID, repo.ID, preview)
 			}, func(_ struct{}, err error) {
