@@ -450,25 +450,21 @@ func (c *GitClient) DiscardWorktreeChanges(ctx context.Context, repoPath string,
 		}
 	}
 
-	for _, p := range toRemove {
-		abs := filepath.Join(workdir, filepath.FromSlash(p))
-		if err := os.RemoveAll(abs); err != nil && !os.IsNotExist(err) {
-			return domain.NewUnknownErrorWith(
-				errcodes.GitFSError,
-				fmt.Sprintf("fs: %v", err),
-				domain.ErrorParam{Key: "error", Value: err.Error()},
-			).WithCause(err)
+	if len(toRestore) > 0 {
+		res, err := c.RunWriteWithStdin(ctx, repoPath, buildNULPathspec(toRestore),
+			"checkout", "--pathspec-from-file=-", "--pathspec-file-nul")
+		if err != nil || res.ExitCode != 0 {
+			return ClassifyGitError("checkout", res, err)
 		}
 	}
 
-	if len(toRestore) > 0 {
-		args := []string{"checkout", "--"}
-		for _, p := range toRestore {
-			args = append(args, literalPathspec(p))
-		}
-		res, err := c.RunWrite(ctx, repoPath, args...)
-		if err != nil || res.ExitCode != 0 {
-			return ClassifyGitError("checkout", res, err)
+	for i, p := range toRemove {
+		abs := filepath.Join(workdir, filepath.FromSlash(p))
+		if err := os.RemoveAll(abs); err != nil && !os.IsNotExist(err) {
+			detail := fmt.Sprintf("restored %d tracked paths, removed %d of %d untracked paths; removing %s: %v",
+				len(toRestore), i, len(toRemove), p, err)
+			return domain.NewUnknownErrorWith(errcodes.GitFSError, detail,
+				domain.ErrorParam{Key: "error", Value: detail}).WithCause(err)
 		}
 	}
 	return nil
@@ -637,7 +633,7 @@ func (c *GitClient) hasHeadCommit(ctx context.Context, repoPath string) bool {
 func buildNULPathspec(paths []string) *bytes.Reader {
 	var buf bytes.Buffer
 	for _, p := range paths {
-		buf.WriteString(p)
+		buf.WriteString(literalPathspec(p))
 		buf.WriteByte(0)
 	}
 	return bytes.NewReader(buf.Bytes())
