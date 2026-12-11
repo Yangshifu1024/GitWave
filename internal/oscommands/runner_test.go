@@ -217,3 +217,25 @@ func TestGitCmdBuilderInjectsDefaultsAndRedactions(t *testing.T) {
 		t.Fatalf("secret leaked in sanitized args: %v", sanitized)
 	}
 }
+
+func TestBuilderSnapshotsEnvironmentButRefreshesProxy(t *testing.T) {
+	const key = "GITWAVE_BUILDER_TEST"
+	t.Setenv(key, "before")
+	proxy := "http://first.test"
+	b := oscommands.NewGitCmdBuilder("git", func() oscommands.ProxyConfig { return oscommands.ProxyConfig{HTTPSProxy: proxy} })
+	before := b.Build(".", true, false, "blame")
+	t.Setenv(key, "after")
+	proxy = "http://second.test"
+	after := b.Build(".", true, false, "status")
+	for _, tc := range []struct {
+		env       []string
+		key, want string
+	}{{after.Env, key, "before"}, {before.Env, "HTTPS_PROXY", "http://first.test"}, {after.Env, "HTTPS_PROXY", "http://second.test"}} {
+		if got, _ := oscommands.EnvValue(tc.env, tc.key); got != tc.want {
+			t.Errorf("%s=%q want %q", tc.key, got, tc.want)
+		}
+	}
+	if before.Timeout != 0 || after.Timeout != 0 || b.Build(".", true, false, "log").Timeout != 0 || b.Build(".", true, false, "--version").Timeout <= 0 {
+		t.Fatal("unexpected Git operation budgets")
+	}
+}

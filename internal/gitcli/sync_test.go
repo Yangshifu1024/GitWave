@@ -1,9 +1,11 @@
 package gitcli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -394,4 +396,22 @@ func newSyncTestClient(t *testing.T, resp oscommands.ScriptedResponse) *GitClien
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	return client
+}
+
+func TestProgressWriterSplitAndReentrant(t *testing.T) {
+	w := progressStderrWriter{buf: new(bytes.Buffer)}
+	var percents []int
+	w.progress = func(_ string, pct int, _ string) {
+		percents = append(percents, pct)
+		if pct == 25 {
+			_, _ = w.Write([]byte("Done: 100%\n"))
+		}
+	}
+	_, _ = w.Write([]byte("Fetch: 2"))
+	_, _ = w.Write([]byte("5%\r\nFetch: 50%\r"))
+	_, _ = w.Write([]byte("End: 75%"))
+	w.Flush()
+	if !slices.Equal(percents, []int{25, 50, 100, 75}) || w.buf.String() != "Fetch: 25%\r\nFetch: 50%\rDone: 100%\nEnd: 75%" {
+		t.Fatalf("progress %v stderr %q", percents, w.buf)
+	}
 }

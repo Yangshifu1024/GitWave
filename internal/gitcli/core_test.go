@@ -623,3 +623,34 @@ func TestDiscardPartialAndPushedOIDsInTodos(t *testing.T) {
 		t.Fatalf("PushedOIDsInTodos = %v, want [%s] (unpushed=%s)", pushed, c1, c2)
 	}
 }
+
+func TestLockKeyTracksReplacementWorktree(t *testing.T) {
+	client := newRealGitClient(t, "git")
+	ctx := context.Background()
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first")
+	second := filepath.Join(dir, "second")
+	for _, path := range []string{first, second} {
+		if err := os.Mkdir(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+		runRawGit(t, path, "init")
+		runRawGit(t, path, "-c", "user.name=Tester", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base")
+	}
+	old, err := client.CommonGitDir(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(first, first+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	runRawGit(t, second, "worktree", "add", "--detach", first, "HEAD")
+	got, err := client.CommonGitDir(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := client.CommonGitDir(ctx, second)
+	if err != nil || got != want || got == old {
+		t.Fatalf("common dir after replacement = %s, old %s want %s: %v", got, old, want, err)
+	}
+}
