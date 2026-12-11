@@ -100,13 +100,22 @@ func TestWatchBudgetStillNotifiesShallowEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte(time.Now().String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-changes:
-	case <-time.After(3 * time.Second):
-		t.Fatal("expected notification for root-level edit under watch budget")
+	tracked := filepath.Join(root, "tracked.txt")
+	// Windows arms the directory read asynchronously after registration.
+	deadline := time.After(3 * time.Second)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := os.WriteFile(tracked, []byte(time.Now().String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-changes:
+			return
+		case <-ticker.C:
+		case <-deadline:
+			t.Fatal("expected notification for root-level edit under watch budget")
+		}
 	}
 }
 
