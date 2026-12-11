@@ -1,9 +1,11 @@
 package gitcli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,7 +156,7 @@ func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
 	if !errors.As(err, &appErr) || appErr == nil || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
 		t.Fatalf("credential inside cycle = %v, want %s", err, errcodes.GitPushAuthFailed)
 	}
-	if appErr == cred || appErr.Cause != nil || cred.Cause != outer {
+	if appErr == cred || appErr.Cause != nil || cred.Cause != outer { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("unsafe cause was not detached without mutating the original credential")
 	}
 }
@@ -198,7 +200,7 @@ func TestDeleteRemoteTagSharedCauseIsCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("shared cause = %v, want context.Canceled", err)
 	}
-	if _, ok := err.(*detachedCauseError); ok || (err != nil && err.Error() == "git error chain cycle") {
+	if _, ok := err.(*detachedCauseError); ok || (err != nil && err.Error() == "git error chain cycle") { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("shared cause was detached as a cycle: %v", err)
 	}
 }
@@ -306,7 +308,7 @@ func TestCredentialWalkHonorsCustomAsAndDetachesItsCause(t *testing.T) {
 	if got == nil || got == cred || got.Code != cred.Code || got.Message != cred.Message || got.Cause != nil {
 		t.Fatalf("custom As credential reused a damaged cause: %v", got)
 	}
-	if cred.Cause != absent {
+	if cred.Cause != absent { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("original cause was overwritten")
 	}
 }
@@ -347,14 +349,14 @@ func TestReturnedCredentialDoesNotExposeSharedCauseGraph(t *testing.T) {
 	}
 	source := domain.NewCredentialError(errcodes.GitPushAuthFailed, "credentials required").WithCause(cause)
 	cred, other := prepareRunnerError(source)
-	if cred == nil || cred == source || cred.Code != source.Code || cred.Cause == cause || other != nil {
+	if cred == nil || cred == source || cred.Code != source.Code || cred.Cause == cause || other != nil { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("prepared credential = %v, %v, want credential with a detached cause", cred, other)
 	}
 	before := calls
 	if !errors.Is(cred, context.Canceled) || errors.Is(cred, context.DeadlineExceeded) || calls != before {
 		t.Fatal("credential matching lost cancellation or traversed the original cause graph")
 	}
-	if source.Cause != cause {
+	if source.Cause != cause { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("original credential cause was overwritten")
 	}
 }
@@ -394,4 +396,22 @@ func newSyncTestClient(t *testing.T, resp oscommands.ScriptedResponse) *GitClien
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	return client
+}
+
+func TestProgressWriterSplitAndReentrant(t *testing.T) {
+	w := progressStderrWriter{buf: new(bytes.Buffer)}
+	var percents []int
+	w.progress = func(_ string, pct int, _ string) {
+		percents = append(percents, pct)
+		if pct == 25 {
+			_, _ = w.Write([]byte("Done: 100%\n"))
+		}
+	}
+	_, _ = w.Write([]byte("Fetch: 2"))
+	_, _ = w.Write([]byte("5%\r\nFetch: 50%\r"))
+	_, _ = w.Write([]byte("End: 75%"))
+	w.Flush()
+	if !slices.Equal(percents, []int{25, 50, 100, 75}) || w.buf.String() != "Fetch: 25%\r\nFetch: 50%\rDone: 100%\nEnd: 75%" {
+		t.Fatalf("progress %v stderr %q", percents, w.buf)
+	}
 }

@@ -233,6 +233,7 @@ func (c *GitClient) ExecuteInteractiveRebase(
 				"GITWAVE_REBASE_TODO_SRC="+todoPath,
 				"GITWAVE_REBASE_MSGS="+msgsPath,
 			)
+			applyUndoAction(ctx, &spec)
 			res, runErr = c.runner.Run(ctx, spec)
 			if runErr == nil && res.ExitCode != 0 && IsIndexLockError(string(res.Stderr)) {
 				return domain.NewProtocolError(errcodes.GitIndexLocked, strings.TrimSpace(string(res.Stderr)))
@@ -244,6 +245,9 @@ func (c *GitClient) ExecuteInteractiveRebase(
 		return false, ClassifyGitError("rebase", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "rebase", res); err != nil {
+			return false, err
+		}
 		if c.IsRebaseInProgress(ctx, repoPath) {
 			return true, nil
 		}

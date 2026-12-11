@@ -42,24 +42,6 @@ type GraphItem struct {
 	IsHead bool
 }
 
-// BuildGraphItems combines commits with rs.GraphRows computed once per page update.
-func BuildGraphItems(commits []domain.CommitSummary, art []domain.RowArt, headSHA string) []GraphItem {
-	out := make([]GraphItem, len(commits))
-	for i, c := range commits {
-		var rowArt domain.RowArt
-		if i < len(art) {
-			rowArt = art[i]
-		}
-		out[i] = GraphItem{
-			Index:  i,
-			Commit: c,
-			Art:    rowArt,
-			IsHead: c.SHA != "" && c.SHA == headSHA,
-		}
-	}
-	return out
-}
-
 const (
 	graphMinWidth         float32 = 72
 	graphDefaultMaxWidth  float32 = 240
@@ -334,6 +316,9 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 			matchedMap := rs.HistorySearchMatched.Get()
 			dimmed := len(matchedMap) > 0 && !matchedMap[c.SHA]
 			selected := rs.SelectedCommit.Get() == c.SHA
+			if view := rs.Inspection.Get(); view != nil && view.FilePath == "" {
+				selected = view.Base == c.SHA || view.Target == c.SHA
+			}
 			attr := s.Attr{}
 			if selected {
 				attr = s.Background(s.Palette.Selection)
@@ -440,6 +425,17 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 	}).OnClick(func() {
 		if ws := st.ActiveWorkspace.Peek(); ws != nil {
+			if ui.Current().Modifiers()&ui.Cmd != 0 {
+				first := rs.SelectedCommit.Peek()
+				if i := rs.Commits.Index(first); i >= 0 && first != c.SHA {
+					if i < it.Index {
+						rs.OpenComparison(c.SHA, first, false)
+					} else {
+						rs.OpenComparison(first, c.SHA, false)
+					}
+					return
+				}
+			}
 			rs.DetailMode.Set(state.DetailDiff)
 			st.SelectCommit(ws.ID, rs.RepoID, c.SHA)
 		}

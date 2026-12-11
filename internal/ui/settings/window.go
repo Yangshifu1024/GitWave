@@ -129,7 +129,7 @@ func newSettingsSignals(st *state.AppState) *settingsSignals {
 	var nextDraftID uint64
 
 	if st.Ctx != nil {
-		bg := context.Background()
+		bg := st.Ctx.Lifetime()
 		if ar, err := st.Ctx.GetAutoRefreshConfig(bg); err == nil {
 			autoRefreshOnInit = ar.Enabled
 			mins := ar.IntervalSeconds / 60
@@ -419,7 +419,7 @@ func viewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomic.Boo
 			parsedStyle := theme.ParseStyle(styleOptions[idx])
 			st.Theme.Style.Set(parsedStyle)
 			if st.Ctx != nil {
-				_ = st.Ctx.SavePreference(context.Background(), app.StyleKey, string(parsedStyle))
+				st.SavePreference(app.StyleKey, string(parsedStyle))
 			}
 		})
 		ui.Watch(func() int { return sig.modeIdx.Get() }, func(idx, prev int) {
@@ -429,7 +429,7 @@ func viewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomic.Boo
 			parsedMode := theme.ParseMode(modeOptions[idx])
 			st.Theme.Mode.Set(parsedMode)
 			if st.Ctx != nil {
-				_ = st.Ctx.SavePreference(context.Background(), domain.AppearanceKey, string(parsedMode))
+				st.SavePreference(domain.AppearanceKey, string(parsedMode))
 			}
 		})
 		ui.Watch(func() string { return st.Locale.Locale.Get() }, func(loc, _ string) {
@@ -444,7 +444,7 @@ func viewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomic.Boo
 			st.Locale.SetLocale(lang)
 			st.Locale.ApplyToApp()
 			if st.Ctx != nil {
-				_ = st.Ctx.SavePreference(context.Background(), domain.LanguageKey, lang)
+				st.SavePreference(domain.LanguageKey, lang)
 			}
 		})
 		ui.Watch(func() string { return sig.aiLangOpt.Get() }, func(lang, prev string) {
@@ -455,7 +455,7 @@ func viewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomic.Boo
 			if lang == "system" {
 				val = ""
 			}
-			_ = st.Ctx.SavePreference(context.Background(), domain.ReplyLanguageKey, val)
+			st.SavePreference(domain.ReplyLanguageKey, val)
 		})
 		// Keep workspace AI form signals synced if user switches workspaces while Settings stays open.
 		ui.Watch(func() string {

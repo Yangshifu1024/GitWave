@@ -32,6 +32,7 @@ var ErrObjectTooLarge = errors.New("git object exceeds size limit")
 // CatFilePool manages persistent per-repository `git cat-file --batch` and `--batch-check`
 // child processes to avoid repeated process-spawn overhead when reading blobs.
 type CatFilePool struct {
+	env         []string
 	gitBinary   string
 	idleTimeout time.Duration
 
@@ -44,21 +45,25 @@ type CatFilePool struct {
 }
 
 type repoCatFile struct {
-	batch *catFileProc
-	check *catFileProc
+	readers  [2]*catFileProc
+	check    *catFileProc
+	active   int
+	inFlight sync.WaitGroup
+	lastUsed time.Time
 }
 
 type catFileProc struct {
 	mu       sync.Mutex
 	repoPath string
+	env      []string
 	gitBin   string
+	slot     chan struct{}
 	modeArg  string // "--batch" or "--batch-check"
 
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stdout   *bufio.Reader
-	waitCh   chan struct{}
-	lastUsed time.Time
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	waitCh chan struct{}
 }
 
 // NewCatFilePool creates a persistent cat-file process pool with idle eviction.
@@ -71,6 +76,7 @@ func NewCatFilePool(gitBinary string, idleTimeout time.Duration) *CatFilePool {
 	}
 	p := &CatFilePool{
 		gitBinary:   gitBinary,
+		env:         oscommands.MergeEnv(execEnv(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"),
 		idleTimeout: idleTimeout,
 		repos:       make(map[string]*repoCatFile),
 		stopCh:      make(chan struct{}),
@@ -103,16 +109,16 @@ func (p *CatFilePool) reapLoop(interval time.Duration) {
 
 func (p *CatFilePool) evictIdle(now time.Time) {
 	p.mu.Lock()
-	var procs []*catFileProc
-	for _, entry := range p.repos {
-		procs = append(procs, entry.batch, entry.check)
+	var expired []*repoCatFile
+	for key, entry := range p.repos {
+		if entry.active == 0 && now.Sub(entry.lastUsed) >= p.idleTimeout {
+			delete(p.repos, key)
+			expired = append(expired, entry)
+		}
 	}
 	p.mu.Unlock()
-
-	for _, proc := range procs {
-		if proc != nil {
-			proc.closeIfIdle(now, p.idleTimeout)
-		}
+	for _, entry := range expired {
+		entry.close()
 	}
 }
 
@@ -126,12 +132,32 @@ func (p *CatFilePool) entryFor(repoPath string) (*repoCatFile, error) {
 	entry, ok := p.repos[key]
 	if !ok {
 		entry = &repoCatFile{
-			batch: &catFileProc{repoPath: key, gitBin: p.gitBinary, modeArg: "--batch"},
-			check: &catFileProc{repoPath: key, gitBin: p.gitBinary, modeArg: "--batch-check"},
+			check: &catFileProc{env: p.env, repoPath: key, gitBin: p.gitBinary, modeArg: "--batch-check"},
+		}
+		for i := range entry.readers {
+			entry.readers[i] = &catFileProc{env: p.env, repoPath: key, gitBin: p.gitBinary, modeArg: "--batch", slot: make(chan struct{}, 1)}
 		}
 		p.repos[key] = entry
 	}
+	entry.active++
+	entry.inFlight.Add(1)
 	return entry, nil
+}
+
+func (p *CatFilePool) release(entry *repoCatFile) {
+	p.mu.Lock()
+	entry.active--
+	entry.lastUsed = time.Now()
+	entry.inFlight.Done()
+	p.mu.Unlock()
+}
+
+func (entry *repoCatFile) close() {
+	entry.inFlight.Wait()
+	for _, reader := range entry.readers {
+		reader.close()
+	}
+	entry.check.close()
 }
 
 // Check queries object metadata via persistent `git cat-file --batch-check`.
@@ -143,12 +169,13 @@ func (p *CatFilePool) Check(ctx context.Context, repoPath, spec string) (BlobHea
 	if err != nil {
 		return BlobHeader{}, err
 	}
+	defer p.release(entry)
 	_, hdr, err := entry.check.query(ctx, spec, false, 0)
 	return hdr, err
 }
 
 // Read reads an object's bytes via persistent `git cat-file --batch`, respecting maxBytes if > 0.
-func (p *CatFilePool) Read(ctx context.Context, repoPath, spec string, maxBytes int64) ([]byte, BlobHeader, error) {
+func (p *CatFilePool) Read(ctx context.Context, repoPath, spec string, maxBytes int64) ([]byte, BlobHeader, error) { //nolint:contextcheck // Preserve the nil-context fallback; supplied contexts govern waiting and reads.
 	if err := validateSpec(spec); err != nil {
 		return nil, BlobHeader{}, err
 	}
@@ -156,19 +183,27 @@ func (p *CatFilePool) Read(ctx context.Context, repoPath, spec string, maxBytes 
 	if err != nil {
 		return nil, BlobHeader{}, err
 	}
-	if maxBytes > 0 {
-		_, hdr, err := entry.check.query(ctx, spec, false, 0)
-		if err != nil {
-			return nil, BlobHeader{}, err
-		}
-		if hdr.Missing {
-			return nil, hdr, nil
-		}
-		if hdr.Size > maxBytes {
-			return nil, hdr, fmt.Errorf("%w: %d > %d", ErrObjectTooLarge, hdr.Size, maxBytes)
+	defer p.release(entry)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// Prefer the first pipe for sequential reads. A concurrent read independently
+	// leases the second pipe, and metadata checks always use a separate process.
+	first, second := entry.readers[0], entry.readers[1]
+	reader := first
+	select {
+	case first.slot <- struct{}{}:
+	default:
+		select {
+		case first.slot <- struct{}{}:
+		case second.slot <- struct{}{}:
+			reader = second
+		case <-ctx.Done():
+			return nil, BlobHeader{}, ctx.Err()
 		}
 	}
-	return entry.batch.query(ctx, spec, true, maxBytes)
+	defer func() { <-reader.slot }()
+	return reader.query(ctx, spec, true, maxBytes)
 }
 
 // CloseRepo terminates persistent cat-file processes for repoPath.
@@ -182,8 +217,7 @@ func (p *CatFilePool) CloseRepo(repoPath string) {
 	p.mu.Unlock()
 
 	if entry != nil {
-		entry.batch.close()
-		entry.check.close()
+		entry.close()
 	}
 }
 
@@ -206,8 +240,7 @@ func (p *CatFilePool) Close() error {
 	p.wg.Wait()
 
 	for _, entry := range entries {
-		entry.batch.close()
-		entry.check.close()
+		entry.close()
 	}
 	return nil
 }
@@ -219,7 +252,7 @@ func validateSpec(spec string) error {
 	return nil
 }
 
-func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, maxBytes int64) ([]byte, BlobHeader, error) {
+func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, maxBytes int64) ([]byte, BlobHeader, error) { //nolint:contextcheck // Preserve the nil-context fallback; supplied contexts govern waiting and reads.
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -237,36 +270,27 @@ func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, max
 		}
 
 		// Cancel watcher kills the child process if ctx cancels mid-read, unblocking pipes.
-		doneWatch := make(chan struct{})
 		watchExited := make(chan struct{})
 		cmdSnapshot := c.cmd
-		go func() {
+		stop := context.AfterFunc(ctx, func() {
 			defer close(watchExited)
-			select {
-			case <-doneWatch:
-			case <-ctx.Done():
-				oscommands.KillProcessTree(cmdSnapshot)
-			}
-		}()
-
+			oscommands.KillProcessTree(cmdSnapshot)
+		})
 		data, hdr, err := c.roundTripLocked(spec, readBody, maxBytes)
-		close(doneWatch)
-		<-watchExited
+		if !stop() {
+			<-watchExited
+		}
 
 		if ctx.Err() != nil {
 			c.stopLocked()
 			return nil, BlobHeader{}, ctx.Err()
 		}
-		if err == nil {
-			c.lastUsed = time.Now()
-			return data, hdr, nil
+		if err == nil || errors.Is(err, ErrObjectTooLarge) {
+			return data, hdr, err
 		}
 
 		lastErr = err
 		c.stopLocked()
-		if errors.Is(err, ErrObjectTooLarge) {
-			return nil, hdr, err
-		}
 	}
 	return nil, BlobHeader{}, lastErr
 }
@@ -286,12 +310,17 @@ func (c *catFileProc) roundTripLocked(spec string, readBody bool, maxBytes int64
 	if hdr.Missing || !readBody {
 		return nil, hdr, nil
 	}
-	if maxBytes > 0 && hdr.Size > maxBytes {
-		return nil, hdr, fmt.Errorf("%w: %d > %d", ErrObjectTooLarge, hdr.Size, maxBytes)
-	}
-	buf := make([]byte, hdr.Size)
-	if _, err := io.ReadFull(c.stdout, buf); err != nil {
-		return nil, BlobHeader{}, err
+	var buf []byte
+	tooLarge := maxBytes > 0 && hdr.Size > maxBytes
+	if tooLarge {
+		if _, err := io.CopyN(io.Discard, c.stdout, hdr.Size); err != nil {
+			return nil, BlobHeader{}, err
+		}
+	} else {
+		buf = make([]byte, hdr.Size)
+		if _, err := io.ReadFull(c.stdout, buf); err != nil {
+			return nil, BlobHeader{}, err
+		}
 	}
 	// Each --batch record is followed by a single '\n' delimiter.
 	delim, err := c.stdout.ReadByte()
@@ -300,6 +329,9 @@ func (c *catFileProc) roundTripLocked(spec string, readBody bool, maxBytes int64
 	}
 	if delim != '\n' {
 		return nil, BlobHeader{}, fmt.Errorf("unexpected cat-file trailing delimiter %q", delim)
+	}
+	if tooLarge {
+		return nil, hdr, fmt.Errorf("%w: %d > %d", ErrObjectTooLarge, hdr.Size, maxBytes)
 	}
 	return buf, hdr, nil
 }
@@ -336,7 +368,7 @@ func (c *catFileProc) ensureStartedLocked() error {
 	cmd := exec.Command(c.gitBin, "-c", "core.quotepath=false", "cat-file", c.modeArg)
 	cmd.Dir = c.repoPath
 	// Preserve process environment so git finds system/user config when needed.
-	cmd.Env = oscommands.MergeEnv(execEnv(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = c.env
 	oscommands.ConfigureCmd(cmd)
 
 	stdin, err := cmd.StdinPipe()
@@ -365,19 +397,7 @@ func (c *catFileProc) ensureStartedLocked() error {
 	c.stdin = stdin
 	c.stdout = bufio.NewReaderSize(stdout, 64*1024)
 	c.waitCh = waitCh
-	c.lastUsed = time.Now()
 	return nil
-}
-
-func (c *catFileProc) closeIfIdle(now time.Time, timeout time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cmd == nil {
-		return
-	}
-	if now.Sub(c.lastUsed) >= timeout {
-		c.stopLocked()
-	}
 }
 
 func (c *catFileProc) close() {

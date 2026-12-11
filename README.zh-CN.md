@@ -11,10 +11,16 @@ GitWave 是一款使用纯 Go（`CGO_ENABLED=0`）与 [MyGo](https://github.com/
 ## 功能
 
 - **工作区** — 整理仓库，通过侧边栏切换，并按仓库分别保存选择状态和草稿。
+- **比较与追溯** — 按住 Ctrl（macOS 上为 Cmd）点击第二个提交即可比较两者。在历史面板的“比较”中可输入两个 ref 并选择合并基准。工作区或提交文件的“文件历史”显示从 HEAD 可达的路径变更。
 - **历史与变更** — 搜索提交，查看差异与逐行归属（blame），按区块或逐行暂存/丢弃，并解决合并冲突。
 - **Git 操作** — 管理分支、标签、贮藏（stash）、工作树和子模块；在工作台执行 fetch、pull、push 与交互式 rebase。
+- **撤销与重做** — 提交、重置、改写历史或删除分支后，可通过“编辑 → 撤销上次 Git 操作”预览并恢复分支。最近 50 次操作记录保存在本地。
 - **AI 辅助** — 起草提交消息和 PR 描述、解释差异/提交/冲突，并在向已配置的提供商发送前预览与脱敏提示词。
 - **外观** — 默认（Default）、毛玻璃（Glass）与液态玻璃（Liquid Glass）三种材质，支持 macOS 与 Windows 原生窗口通透效果。
+
+## 提交签名
+
+GitWave 使用当前仓库生效的 Git 配置。使用 OpenPGP 时，设置 `commit.gpgsign=true`，并将 `user.signingkey` 设为签名密钥。使用 SSH 签名需要 Git 2.34 或更高版本，将 `gpg.format` 设为 `ssh`，并将 `user.signingkey` 设为签名密钥路径或由本地 agent 提供的公钥。配置 `gpg.ssh.allowedSignersFile` 可验证受信任的 SSH 签名者。需要口令时通过本地 agent 或图形 pinentry 解锁。在通用设置查看生效配置，在历史记录中打开已签名提交可查看验证结果。
 
 ## 开发
 

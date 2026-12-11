@@ -22,7 +22,7 @@ var indexLockBackoffs = []time.Duration{
 // while allowing bounded concurrent read operations.
 type RepoLocker struct {
 	mu      sync.Mutex
-	locks   map[string]*sync.RWMutex
+	locks   map[string]*repoLock
 	readSem chan struct{}
 
 	// Test hooks stay nil in production. Loaders copy a hook out under mu and
@@ -33,6 +33,13 @@ type RepoLocker struct {
 	afterCancelUnlockHook func()
 }
 
+// refs counts both holders and waiters, including cancelled waiters until
+// their background unlock completes.
+type repoLock struct {
+	sync.RWMutex
+	refs int
+}
+
 // NewRepoLocker creates a RepoLocker with a global read concurrency limit of max(4, NumCPU).
 func NewRepoLocker() *RepoLocker {
 	limit := runtime.NumCPU()
@@ -40,27 +47,37 @@ func NewRepoLocker() *RepoLocker {
 		limit = 4
 	}
 	return &RepoLocker{
-		locks:   make(map[string]*sync.RWMutex),
+		locks:   make(map[string]*repoLock),
 		readSem: make(chan struct{}, limit),
 	}
 }
 
-func (l *RepoLocker) lockFor(key string) *sync.RWMutex {
+func (l *RepoLocker) lockFor(key string) *repoLock {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rw, ok := l.locks[key]
 	if !ok {
-		rw = &sync.RWMutex{}
+		rw = &repoLock{}
 		l.locks[key] = rw
 	}
+	rw.refs++
 	return rw
+}
+
+func (l *RepoLocker) release(key string, rw *repoLock) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rw.refs--
+	if rw.refs == 0 {
+		delete(l.locks, key)
+	}
 }
 
 // WithReadLock acquires the global read semaphore and the repo's read lock.
 // A nil ctx is treated as context.Background(). Waiting for the semaphore or
 // the read lock stops when ctx ends; the callback runs only if ctx is still
 // active after both are held. Cancellation does not stop fn once it has started.
-func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error {
+func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -76,10 +93,14 @@ func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() err
 	defer func() { <-l.readSem }()
 
 	rw := l.lockFor(key)
-	if err := waitLock(ctx, l, rw.RLock, rw.RUnlock); err != nil {
+	unlock := func() {
+		rw.RUnlock()
+		l.release(key, rw)
+	}
+	if err := waitLock(ctx, l, rw.RLock, unlock); err != nil {
 		return err
 	}
-	defer rw.RUnlock()
+	defer unlock()
 	if hook := l.loadAfterLockHook(); hook != nil {
 		hook()
 	}
@@ -93,7 +114,7 @@ func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() err
 // A nil ctx is treated as context.Background(). Waiting stops when ctx ends;
 // the callback runs only if ctx is still active after the lock is held.
 // Cancellation does not stop fn once it has started.
-func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error {
+func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -102,10 +123,14 @@ func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() er
 	}
 
 	rw := l.lockFor(key)
-	if err := waitLock(ctx, l, rw.Lock, rw.Unlock); err != nil {
+	unlock := func() {
+		rw.Unlock()
+		l.release(key, rw)
+	}
+	if err := waitLock(ctx, l, rw.Lock, unlock); err != nil {
 		return err
 	}
-	defer rw.Unlock()
+	defer unlock()
 	if hook := l.loadAfterLockHook(); hook != nil {
 		hook()
 	}
@@ -200,7 +225,7 @@ func RetryIndexLock(ctx context.Context, fn func() error) error {
 	return retryIndexLockWithBackoffs(ctx, indexLockBackoffs, fn)
 }
 
-func retryIndexLockWithBackoffs(ctx context.Context, backoffs []time.Duration, fn func() error) error {
+func retryIndexLockWithBackoffs(ctx context.Context, backoffs []time.Duration, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}

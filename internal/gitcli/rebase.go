@@ -27,6 +27,9 @@ func (c *GitClient) RebaseBranch(ctx context.Context, repoPath, upstream string)
 		return false, ClassifyGitError("rebase", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "rebase", res); err != nil {
+			return false, err
+		}
 		if c.IsRebaseInProgress(ctx, repoPath) {
 			return true, nil
 		}
@@ -43,6 +46,9 @@ func (c *GitClient) RebaseContinue(ctx context.Context, repoPath string) (bool, 
 		return false, ClassifyGitError("rebase", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := signingFailure(res); err != nil {
+			return false, err
+		}
 		if c.IsRebaseInProgress(ctx, repoPath) {
 			return true, nil
 		}
@@ -67,6 +73,9 @@ func (c *GitClient) RebaseSkip(ctx context.Context, repoPath string) (bool, erro
 		return false, ClassifyGitError("rebase", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := signingFailure(res); err != nil {
+			return false, err
+		}
 		if c.IsRebaseInProgress(ctx, repoPath) {
 			return true, nil
 		}

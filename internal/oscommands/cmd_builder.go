@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // ProxyConfig describes proxy environment overrides injected into Git child processes.
@@ -19,6 +20,45 @@ type ProxyConfig struct {
 type GitCmdBuilder struct {
 	GitBinary string
 	ProxyFunc func() ProxyConfig
+	base      []string
+	positions map[string]int
+}
+
+// NewGitCmdBuilder snapshots the inherited environment for this client. Proxy
+// configuration and interactive credentials are still supplied per invocation.
+func NewGitCmdBuilder(binary string, proxy func() ProxyConfig) GitCmdBuilder {
+	env := os.Environ()
+	positions := make(map[string]int, len(env))
+	for i, v := range env {
+		key, _, _ := strings.Cut(v, "=")
+		positions[envKey(key)] = i
+	}
+	return GitCmdBuilder{GitBinary: binary, ProxyFunc: proxy, base: env, positions: positions}
+}
+
+func envKey(key string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
+}
+
+func (b GitCmdBuilder) environment(overrides []string) []string {
+	if b.positions == nil {
+		return MergeEnv(os.Environ(), overrides...)
+	}
+	env := make([]string, len(b.base), len(b.base)+len(overrides))
+	copy(env, b.base)
+	// Build emits each override key once, including on case-insensitive Windows.
+	for _, v := range overrides {
+		key, _, _ := strings.Cut(v, "=")
+		if pos, ok := b.positions[envKey(key)]; ok {
+			env[pos] = v
+		} else {
+			env = append(env, v)
+		}
+	}
+	return env
 }
 
 // Build constructs a CmdSpec for running git in dir with safe defaults prepended.
@@ -78,11 +118,21 @@ func (b GitCmdBuilder) Build(dir string, readOnly bool, allowInteractive bool, a
 		}
 	}
 
+	// Bound inexpensive metadata probes. Repository walks inherit the caller's
+	// deadline; clone, sync and health scans supply their own operation budgets.
+	var timeout time.Duration
+	if len(args) > 0 {
+		switch args[0] {
+		case "--version", "rev-parse", "symbolic-ref":
+			timeout = 30 * time.Second
+		}
+	}
 	return CmdSpec{
+		Timeout:       timeout,
 		Dir:           dir,
 		Program:       gitBin,
 		Args:          fullArgs,
-		Env:           mergeEnvLocked(os.Environ(), overrides),
+		Env:           b.environment(overrides),
 		LogRedactions: redactions,
 	}
 }
@@ -99,14 +149,6 @@ func appendProxySecret(redactions []string, rawURL string) []string {
 }
 
 func mergeEnvLocked(base []string, overrides []string) []string {
-	caseInsensitive := runtime.GOOS == "windows"
-	normKey := func(k string) string {
-		if caseInsensitive {
-			return strings.ToUpper(k)
-		}
-		return k
-	}
-
 	index := make(map[string]int, len(base)+len(overrides))
 	out := make([]string, 0, len(base)+len(overrides))
 
@@ -115,7 +157,7 @@ func mergeEnvLocked(base []string, overrides []string) []string {
 		if !ok {
 			return
 		}
-		nk := normKey(k)
+		nk := envKey(k)
 		if idx, exists := index[nk]; exists {
 			out[idx] = entry
 			return

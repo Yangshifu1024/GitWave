@@ -2,6 +2,7 @@ package gitcli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,11 +108,22 @@ func (c *GitClient) commitInner(ctx context.Context, repoPath, message string, e
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
+}
+
+// AmendTarget pins the named branch and commit selected in the composer.
+type AmendTarget struct{ Branch, SHA string }
+
+func (c *GitClient) AmendCommitAt(ctx context.Context, repoPath, message string, expected AmendTarget) (string, error) {
+	return c.amendCommit(ctx, repoPath, message, &expected)
 }
 
 // AmendCommit amends the current HEAD commit with message and returns the new HEAD SHA.
 func (c *GitClient) AmendCommit(ctx context.Context, repoPath, message string) (string, error) {
+	return c.amendCommit(ctx, repoPath, message, nil)
+}
+
+func (c *GitClient) amendCommit(ctx context.Context, repoPath, message string, expected *AmendTarget) (string, error) {
 	trimmed := strings.TrimSpace(message)
 	if trimmed == "" {
 		return "", domain.NewProtocolError(errcodes.GitCommitMessageEmpty, "commit message cannot be empty")
@@ -133,11 +145,32 @@ func (c *GitClient) AmendCommit(ctx context.Context, repoPath, message string) (
 		)
 	}
 
-	res, err := c.RunWriteWithStdin(ctx, repoPath, strings.NewReader(trimmed), "commit", "--amend", "--file=-")
+	var check func() error
+	if expected != nil {
+		check = func() error {
+			branch, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "symbolic-ref", "-q", "HEAD"))
+			if err != nil {
+				return ClassifyGitError("symbolic-ref", branch, err)
+			}
+			head, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "rev-parse", "--verify", "HEAD"))
+			if err != nil {
+				return ClassifyGitError("rev-parse", head, err)
+			}
+			if branch.ExitCode != 0 || head.ExitCode != 0 || strings.TrimSpace(string(branch.Stdout)) != "refs/heads/"+expected.Branch || strings.TrimSpace(string(head.Stdout)) != expected.SHA {
+				return domain.NewVersionConflictError(errcodes.GitCommitTargetChanged, "The amend target changed. Review the current branch and commit.")
+			}
+			return nil
+		}
+	}
+	res, err := c.runCheckedWrite(ctx, repoPath, strings.NewReader(trimmed), check, "commit", "--amend", "--file=-")
 	if err != nil || res.ExitCode != 0 {
+		var appErr *domain.AppError
+		if errors.As(err, &appErr) {
+			return "", err
+		}
 		return "", ClassifyGitError("amend", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // FixupCommitMessage formats the subject line matching `git commit --fixup=<sha>`.
@@ -199,7 +232,7 @@ func (c *GitClient) CreateFixupCommit(ctx context.Context, repoPath, targetSHA s
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // Reset moves the checked-out branch to oid using mode ("soft", "mixed", or "hard").

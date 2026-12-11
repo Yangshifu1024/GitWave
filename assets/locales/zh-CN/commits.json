@@ -1,5 +1,30 @@
 {
   "commits": {
+    "signature": {
+      "verified": "已验证",
+      "unverified": "无法验证",
+      "invalid": "签名无效",
+      "title": "提交签名",
+      "willSign": "将使用 {{format}} 签名",
+      "enabled": "已启用（{{format}}）",
+      "disabled": "未启用。可运行 git help git-config 查看 commit.gpgSign 和 user.signingKey 的配置说明。"
+    },
+    "inspect": {
+      "emptyHistory": "此路径没有提交记录",
+      "compare": "比较",
+      "compareCurrent": "与当前分支比较",
+      "fileHistory": "文件历史",
+      "base": "基准 ref 或 SHA",
+      "target": "目标 ref 或 SHA",
+      "swap": "交换基准与目标",
+      "threeDot": "使用合并基准（...）",
+      "stats": "{{n}} 个文件，+{{add}} −{{del}}",
+      "limit": "已达到预览上限",
+      "noText": "没有可显示的文本变更",
+      "older": "更早的历史可能在旧路径 {{path}}",
+      "byAuthor": "按作者",
+      "byPath": "按路径"
+    },
     "action": {
       "cancel": "取消",
       "create": "创建",
@@ -43,7 +68,7 @@
     },
     "reset": {
       "confirmTitle": "将“{{name}}”重置到 {{oid}}？",
-      "confirmDescription": "硬重置：分支指针会移动，未提交的更改会被丢弃。无法自动撤销——reflog 仍会保留记录。",
+      "confirmDescription": "硬重置将移动分支并丢弃本地修改。可通过“撤销上次 Git 操作”恢复分支位置，未提交的修改无法恢复。",
       "confirm": "重置并丢弃更改",
       "done": "分支已重置到 {{oid}}",
       "softOption": "Soft — 仅移动 HEAD（保留暂存区和工作树改动）",

@@ -73,7 +73,7 @@ func StartBroker(parentCtx context.Context, handler Handler) (*Broker, error) {
 			return
 		}
 
-		reqCtx := parentCtx
+		reqCtx := parentCtx //nolint:contextcheck // The prompt inherits the operation context when present, otherwise the HTTP request.
 		if reqCtx == nil {
 			reqCtx = r.Context()
 		}

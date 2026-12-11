@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -142,9 +143,7 @@ func ParsePartialSnapshot(repoGitDir string, staged bool, targetPath string, raw
 		return nil, invalidPartial()
 	}
 
-	repoHash := gitBlobSHA1([]byte(repoGitDir))
-	contentHash := gitBlobSHA1(rawPatch)
-	token := fmt.Sprintf("%s:%t:%s", repoHash, staged, contentHash)
+	token := PartialToken(repoGitDir, staged, rawPatch)
 
 	return &Snapshot{
 		Header: header.String(),
@@ -153,6 +152,11 @@ func ParsePartialSnapshot(repoGitDir string, staged bool, targetPath string, raw
 			Hunks: hunks,
 		},
 	}, nil
+}
+
+// PartialToken identifies the exact diff bytes that the user reviewed.
+func PartialToken(repoGitDir string, staged bool, rawPatch []byte) string {
+	return fmt.Sprintf("%s:%t:%s", gitBlobSHA1([]byte(filepath.Clean(repoGitDir))), staged, gitBlobSHA1(rawPatch))
 }
 
 // BuildPartialPatch reconstructs a valid unified diff patch containing only the selected lines.

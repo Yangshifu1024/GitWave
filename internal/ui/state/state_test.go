@@ -255,51 +255,21 @@ func TestRunTaskCancelsPreviousInFlightRequest(t *testing.T) {
 	<-done2
 }
 
-func TestRepoRefreshLoadingLifecycle(t *testing.T) {
-	st := NewAppState(nil, nil, nil)
-	rs := st.RepoState("repo-1")
-
-	if rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing initially false")
+func TestRepoRefreshCoalescesBurstAndKeepsTrailingRefresh(t *testing.T) {
+	rs := NewRepoUIState("repo")
+	if !rs.requestRefresh() || !rs.Refreshing.Peek() {
+		t.Fatal("first refresh did not start")
 	}
-
-	// Standalone part updates outside RefreshActiveRepo must not flip Refreshing to true.
-	rs.setRefreshPart("wc", true)
-	if rs.Refreshing.Peek() {
-		t.Fatal("standalone setRefreshPart(true) should not set Refreshing")
+	for range 20 {
+		if rs.requestRefresh() {
+			t.Fatal("overlapping refresh started")
+		}
 	}
-	rs.setRefreshPart("wc", false)
-	if rs.Refreshing.Peek() {
-		t.Fatal("standalone setRefreshPart(false) should keep Refreshing false")
+	if !rs.finishRefresh() {
+		t.Fatal("lost trailing request")
 	}
-
-	// Full refresh batch keeps Refreshing true until all three parts finish.
-	rs.beginRefresh()
-	if !rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing true after beginRefresh")
-	}
-	rs.setRefreshPart("wc", false)
-	if !rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing still true while res and history are loading")
-	}
-	rs.setRefreshPart("res", false)
-	if !rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing still true while history is loading")
-	}
-
-	// Re-entering beginRefresh mid-flight resets all parts and stays true until all three finish.
-	rs.beginRefresh()
-	if !rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing true after re-entrant beginRefresh")
-	}
-	rs.setRefreshPart("history", false)
-	if !rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing still true after only history finished in second batch")
-	}
-	rs.setRefreshPart("wc", false)
-	rs.setRefreshPart("res", false)
-	if rs.Refreshing.Peek() {
-		t.Fatal("expected Refreshing false once all parts in batch finish")
+	if !rs.requestRefresh() || rs.finishRefresh() || rs.Refreshing.Peek() {
+		t.Fatal("unexpected trailing refresh")
 	}
 }
 
@@ -422,6 +392,22 @@ func TestRefreshActiveRepoAsyncLifecycle(t *testing.T) {
 		t.Fatal("expected commits loaded after RefreshActiveRepo")
 	}
 
+	t.Run("details leave queued commit result intact", func(t *testing.T) {
+		var applied bool
+		RunTask(st, "commit:"+rs.RepoID, func(context.Context) (string, error) { return "completed", nil }, func(string, error) { applied = true })
+		// Hold pending callbacks so selection races with delivery of the write result.
+		st.SelectCommit(ws.ID, rs.RepoID, rs.Commits.Peek()[0].SHA)
+		deadline := time.After(3 * time.Second)
+		for !applied {
+			select {
+			case fn := <-postCh:
+				fn()
+			case <-deadline:
+				t.Fatal("selecting history suppressed the commit callback")
+			}
+		}
+	})
+
 	// Re-entrant refresh mid-flight should settle cleanly back to false.
 	st.RefreshActiveRepo()
 	st.RefreshActiveRepo()
@@ -429,4 +415,73 @@ func TestRefreshActiveRepoAsyncLifecycle(t *testing.T) {
 		t.Fatal("expected Refreshing true after re-entrant RefreshActiveRepo")
 	}
 	pumpUntilIdle(rs)
+}
+
+func TestAppCloseCancelsUIWorkAndSkipsPostedCompletion(t *testing.T) {
+	a, err := app.NewAppContext(app.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := NewAppState(a, nil, nil)
+	posted := make(chan func(), 1)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	RunTask(st, "shutdown", func(ctx context.Context) (int, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return 0, ctx.Err()
+	}, func(int, error) { t.Error("applied result after shutdown") })
+	<-started
+	RunTask(st, "queued", func(context.Context) (int, error) { return 1, nil }, func(int, error) { t.Error("applied queued result after shutdown") })
+	queued := <-posted
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	queued()
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("UI work did not stop")
+	}
+}
+
+func TestSavePreferenceReportsStorageFailure(t *testing.T) {
+	db, err := storage.OpenInMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.NewAppContext(app.Options{Settings: storage.NewSQLiteAppSettingsRepo(db)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st := NewAppState(a, nil, nil)
+	st.SavePreference("test-key", true)
+	if st.ErrorBanner.Peek() == "" {
+		t.Fatal("failed preference save was hidden")
+	}
+}
+
+func TestRetiredTaskKeysCannotReviveQueuedCallbacks(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	queued := make(chan func(), 1)
+	st.SetPostFunc(func(fn func()) { queued <- fn })
+	run := func(apply func(int, error)) func() {
+		RunTask(st, "temporary", func(context.Context) (int, error) { return 1, nil }, apply)
+		return <-queued
+	}
+	stale := run(func(int, error) { t.Fatal("applied stale result") })
+	st.CancelTask("temporary")
+	applied := false
+	current := run(func(int, error) { applied = true })
+	stale()
+	current()
+	if !applied || len(st.gens) != 0 || len(st.cancels) != 0 {
+		t.Fatal("new task lost or task keys retained")
+	}
 }

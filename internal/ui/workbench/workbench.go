@@ -24,6 +24,7 @@ func View(st *state.AppState) func() {
 	return func() {
 		c := ui.Current()
 		st.BindUI(c, nil)
+		bindUndoToast(st, c)
 
 		// Apply dynamic transparency on root when OS window vibrancy is active
 		vibrant := c.Vibrancy()

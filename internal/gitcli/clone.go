@@ -109,7 +109,7 @@ func (c *GitClient) CloneRepoStaged(ctx context.Context, remoteURL, destDir stri
 			}); bErr == nil {
 				extraEnv = b.Env(exe)
 				allowInteractive = true
-				defer func() { _ = b.Close() }()
+				defer func() { _ = b.Close() }() //nolint:contextcheck // Broker shutdown must complete after the caller is canceled.
 			}
 		}
 	}

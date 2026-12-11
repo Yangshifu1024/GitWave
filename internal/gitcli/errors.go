@@ -14,11 +14,14 @@ import (
 
 // ClassifyContextError maps context timeout/cancellation to domain errors.
 func ClassifyContextError(err error) error {
-	return classifyContextError(err, oscommands.DefaultTimeout)
+	return classifyContextError(err, 0)
 }
 
 func classifyContextError(err error, timeout time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
+		if timeout <= 0 {
+			return domain.NewNetworkError(errcodes.GitSyncTimeout, "git operation timed out").WithCause(err)
+		}
 		return domain.NewNetworkErrorWith(
 			errcodes.GitSyncTimeout,
 			"git operation timed out",
@@ -51,6 +54,12 @@ func ClassifyGitError(op string, res oscommands.Result, runErr error) error {
 		).WithCause(runErr)
 	}
 
+	switch op {
+	case "commit", "amend", "merge", "cherry-pick", "revert", "rebase":
+		if err := signingFailure(res); err != nil {
+			return err
+		}
+	}
 	stderr := strings.TrimSpace(string(res.Stderr))
 	if stderr == "" {
 		stderr = strings.TrimSpace(string(res.Stdout))

@@ -623,3 +623,103 @@ func TestDiscardPartialAndPushedOIDsInTodos(t *testing.T) {
 		t.Fatalf("PushedOIDsInTodos = %v, want [%s] (unpushed=%s)", pushed, c1, c2)
 	}
 }
+
+func TestLockKeyTracksReplacementWorktree(t *testing.T) {
+	client := newRealGitClient(t, "git")
+	ctx := context.Background()
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first")
+	second := filepath.Join(dir, "second")
+	for _, path := range []string{first, second} {
+		if err := os.Mkdir(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+		runRawGit(t, path, "init")
+		runRawGit(t, path, "-c", "user.name=Tester", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base")
+	}
+	old, err := client.CommonGitDir(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(first, first+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	runRawGit(t, second, "worktree", "add", "--detach", first, "HEAD")
+	got, err := client.CommonGitDir(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := client.CommonGitDir(ctx, second)
+	if err != nil || got != want || got == old {
+		t.Fatalf("common dir after replacement = %s, old %s want %s: %v", got, old, want, err)
+	}
+}
+
+func TestAmendRejectsChangedBranchAndHead(t *testing.T) {
+	dir, client := initTestRepo(t)
+	ctx := context.Background()
+	runRawGit(t, dir, "commit", "--allow-empty", "-m", "original")
+	target := gitcli.AmendTarget{Branch: "main", SHA: strings.TrimSpace(runRawGit(t, dir, "rev-parse", "HEAD"))}
+	runRawGit(t, dir, "switch", "-c", "same-tip")
+	before := runRawGit(t, dir, "show-ref", "--heads")
+	_, err := client.AmendCommitAt(ctx, dir, "wrong branch", target)
+	assertErrCode(t, err, errcodes.GitCommitTargetChanged)
+	if got := runRawGit(t, dir, "show-ref", "--heads"); got != before {
+		t.Fatalf("branch switch changed refs: %s", got)
+	}
+	runRawGit(t, dir, "switch", "main")
+	if err := os.WriteFile(filepath.Join(dir, "later.txt"), []byte("later"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runRawGit(t, dir, "add", "later.txt")
+	runRawGit(t, dir, "commit", "-m", "later")
+	before = runRawGit(t, dir, "show-ref", "--heads")
+	_, err = client.AmendCommitAt(ctx, dir, "wrong commit", target)
+	assertErrCode(t, err, errcodes.GitCommitTargetChanged)
+	if got := runRawGit(t, dir, "show-ref", "--heads"); got != before {
+		t.Fatalf("HEAD advance changed refs: %s", got)
+	}
+	target.SHA = strings.TrimSpace(runRawGit(t, dir, "rev-parse", "HEAD"))
+	if _, err := client.AmendCommitAt(ctx, dir, "reviewed", target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscardUsesDisplayedSnapshot(t *testing.T) {
+	dir, c := initTestRepo(t)
+	ctx := context.Background()
+	rel := "two.txt"
+	staged := false
+	filename := filepath.Join(dir, rel)
+	lines := strings.Split(strings.Repeat("original\n", 32), "\n")
+	write := func() {
+		t.Helper()
+		if err := os.WriteFile(filename, []byte(strings.Join(lines, "\n")), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	runRawGit(t, dir, "add", ".")
+	runRawGit(t, dir, "commit", "-m", "base")
+	lines[25] = "reviewed change"
+	write()
+	viewed, err := c.Preview(ctx, dir, gitcli.PreviewOptions{Path: &rel, Staged: &staged})
+	if err != nil || viewed.DiscardToken == "" {
+		t.Fatalf("preview: %v", err)
+	}
+	selection := patch.Selection{Token: viewed.DiscardToken, Hunk: 0}
+	lines[2] = "unreviewed change"
+	write()
+	assertErrCode(t, c.DiscardPartial(ctx, dir, rel, selection), errcodes.GitPartialUnavailable)
+	if b, err := os.ReadFile(filename); err != nil || string(b) != strings.Join(lines, "\n") {
+		t.Fatal("stale discard modified worktree", err)
+	}
+	lines[2] = "original"
+	write()
+	if err := c.DiscardPartial(ctx, dir, rel, selection); err != nil {
+		t.Fatal(err)
+	}
+	if out := runRawGit(t, dir, "diff"); out != "" {
+		t.Fatal(out)
+	}
+}

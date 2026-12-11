@@ -1,5 +1,13 @@
 {
   "menu": {
+    "undo": {
+      "action": "Undo last Git operation",
+      "redo": "Redo Git operation",
+      "recorded": "Completed {{operation}}",
+      "move": "{{operation}}: move {{ref}} from {{from}} to {{to}}.",
+      "published": "This commit exists on a remote-tracking branch. Publishing this change may require a force push.",
+      "absent": "(absent)"
+    },
     "menus": {
       "file": "File",
       "workspace": "Workspace",

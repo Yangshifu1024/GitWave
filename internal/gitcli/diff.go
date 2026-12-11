@@ -178,7 +178,16 @@ func (c *GitClient) ReadFileAt(ctx context.Context, repoPath, rev, relPath strin
 		spec = rev + ":" + relPath
 	}
 	if indexStage {
-		return c.readIndexBlob(ctx, repoPath, spec, maxBytes)
+		// A long-lived cat-file process can cache an old index. Resolve the
+		// stage against the current index and send the immutable OID to the pool.
+		res, err := c.RunRead(ctx, repoPath, "rev-parse", "--verify", "--quiet", spec)
+		if err != nil {
+			return nil, false, ClassifyGitError("rev-parse", res, err)
+		}
+		if res.ExitCode != 0 {
+			return nil, false, nil
+		}
+		spec = strings.TrimSpace(string(res.Stdout))
 	}
 	data, hdr, err := c.catFile.Read(ctx, repoPath, spec, maxBytes)
 	if err != nil {
@@ -191,34 +200,10 @@ func (c *GitClient) ReadFileAt(ctx context.Context, repoPath, rev, relPath strin
 			domain.ErrorParam{Key: "error", Value: err.Error()},
 		).WithCause(err)
 	}
-	if hdr.Missing {
+	if hdr.Missing || (indexStage && hdr.Type != "blob") {
 		return nil, false, nil
 	}
 	return data, true, nil
-}
-
-func (c *GitClient) readIndexBlob(ctx context.Context, repoPath, spec string, maxBytes int64) ([]byte, bool, error) {
-	if maxBytes > 0 {
-		szRes, szErr := c.RunRead(ctx, repoPath, "cat-file", "-s", spec)
-		if szErr != nil {
-			return nil, false, ClassifyGitError("cat-file", szRes, szErr)
-		}
-		if szRes.ExitCode != 0 {
-			return nil, false, nil
-		}
-		var sz int64
-		if _, parseErr := fmt.Sscan(strings.TrimSpace(string(szRes.Stdout)), &sz); parseErr == nil && sz > maxBytes {
-			return nil, true, domain.NewProtocolError(errcodes.GitError, batch.ErrObjectTooLarge.Error())
-		}
-	}
-	res, err := c.RunRead(ctx, repoPath, "cat-file", "blob", spec)
-	if err != nil {
-		return nil, false, ClassifyGitError("cat-file", res, err)
-	}
-	if res.ExitCode != 0 {
-		return nil, false, nil
-	}
-	return res.Stdout, true, nil
 }
 
 func invalidRevErr(rev string) error {

@@ -27,6 +27,10 @@ import (
 // NextCursor unchanged. That cursor anchors the walk on a commit boundary and
 // carries the graph lane state. It is not a skip offset.
 type HistoryPageOptions struct {
+	// Session owns walks that should end when their view or filter closes.
+	Session *HistorySession
+	// Start restricts traversal to this commit and its ancestors.
+	Start  string
 	Limit  int
 	Cursor string
 	Query  string
@@ -140,11 +144,13 @@ const historyReadAhead = 4
 // historyLogWalkKey is the identity of one saved walk. Query, author, and path
 // stay separate fields so a newline inside one of them cannot alias another.
 type historyLogWalkKey struct {
-	repo   string
-	fp     string
-	query  string
-	author string
-	path   string
+	session *HistorySession
+	start   string
+	repo    string
+	fp      string
+	query   string
+	author  string
+	path    string
 }
 
 type historyCopyStats struct {
@@ -204,6 +210,9 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 	if limit <= 0 {
 		limit = 200
 	}
+	if opts.Start != "" && !acceptHistorySHA(opts.Start) {
+		return domain.CommitPage{}, domain.NewProtocolError(errcodes.GitInvalidOID, "Invalid history starting commit.")
+	}
 	if opts.Path != "" {
 		if err := RejectEscapingSyntax(opts.Path); err != nil {
 			return domain.CommitPage{}, err
@@ -217,7 +226,6 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 		return c.commitLogContinued(ctx, repoKey, snap, opts, limit)
 	}
-	var lastStale error
 	for attempt := 0; attempt < 3; attempt++ {
 		snap, err := c.historySnapshot(ctx, repoPath)
 		if err != nil {
@@ -225,16 +233,12 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 		walk, err := c.prepareHistoryWalk(ctx, repoPath, repoKey, snap, opts)
 		if errors.Is(err, errWalkStale) {
-			lastStale = err
 			continue
 		}
 		if err != nil {
 			return domain.CommitPage{}, err
 		}
 		return commitLogFromWalk(ctx, walk, snap, nil, 0, limit)
-	}
-	if lastStale != nil {
-		return domain.CommitPage{}, historyCursorExpired()
 	}
 	return domain.CommitPage{}, historyCursorExpired()
 }
@@ -404,7 +408,7 @@ func (w *historyLogWalk) touch() {
 }
 
 func (w *historyLogWalk) same(repo, fp string, opts HistoryPageOptions) bool {
-	return w.repo == repo && w.fp == fp && w.query == opts.Query && w.author == opts.Author && w.path == opts.Path
+	return w.key.start == opts.Start && w.key.session == opts.Session && w.repo == repo && w.fp == fp && w.query == opts.Query && w.author == opts.Author && w.path == opts.Path
 }
 
 func (w *historyLogWalk) markStarted() {
@@ -845,12 +849,17 @@ func historyLogWalkLimit() int {
 	return historyWalkCap
 }
 
-func evictHistoryWalks() []*historyLogWalk {
+func evictHistoryWalks(newID string) []*historyLogWalk {
 	var stopped []*historyLogWalk
 	for len(historyLogWalksByID) > historyLogWalkLimit() {
 		var oldest *historyLogWalk
 		for _, w := range historyLogWalksByID {
-			if oldest == nil || w.used.Load() < oldest.used.Load() {
+			if w.id == newID {
+				continue
+			}
+			filtered := w.query != "" || w.author != "" || w.path != ""
+			oldestFiltered := oldest != nil && (oldest.query != "" || oldest.author != "" || oldest.path != "")
+			if oldest == nil || filtered && !oldestFiltered || filtered == oldestFiltered && w.used.Load() < oldest.used.Load() {
 				oldest = w
 			}
 		}
@@ -885,8 +894,12 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	key := historyLogWalkKey{repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
-	historyOrdMu.Lock()
+	key := historyLogWalkKey{start: opts.Start, session: opts.Session, repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
+	historyOrdMu.Lock() //nolint:contextcheck // This short registry critical section is paired with cancellation checks around walk startup.
+	if opts.Session != nil && opts.Session.closed {
+		historyOrdMu.Unlock()
+		return nil, context.Canceled
+	}
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
 		existing.touch()
 		historyOrdMu.Unlock()
@@ -905,10 +918,13 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 		return nil, errWalkStale
 	}
 	var walk *historyLogWalk
+	if opts.Start != "" {
+		snap.roots = []string{opts.Start}
+	}
 	if len(filterHistorySHAs(snap.roots)) == 0 {
 		walk = newEmptyHistoryWalk(key)
 	} else {
-		walk, err = c.startHistoryWalk(repoPath, key, snap, opts)
+		walk, err = c.startHistoryWalk(repoPath, key, snap, opts) //nolint:contextcheck // A cached walk outlives the request that opens its first page.
 		if err != nil {
 			return nil, err
 		}
@@ -931,7 +947,12 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 		}
 	}
 
-	historyOrdMu.Lock()
+	historyOrdMu.Lock() //nolint:contextcheck // This short registry critical section is paired with cancellation checks around walk startup.
+	if opts.Session != nil && opts.Session.closed {
+		historyOrdMu.Unlock()
+		walk.stop()
+		return nil, context.Canceled
+	}
 	var stopped []*historyLogWalk
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
 		stopped = append(stopped, walk)
@@ -947,7 +968,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	}
 	historyLogWalksByKey[key] = walk
 	historyLogWalksByID[walk.id] = walk
-	stopped = append(stopped, evictHistoryWalks()...)
+	stopped = append(stopped, evictHistoryWalks(walk.id)...)
 	kept := historyLogWalksByID[walk.id] != nil
 	historyOrdMu.Unlock()
 	stopWalks(stopped)
@@ -1877,7 +1898,7 @@ func (c *GitClient) CommitsAheadOf(ctx context.Context, repoPath, base, head str
 
 // ResolveRefOID resolves a branch, tag, or rev expression to a commit SHA.
 func (c *GitClient) ResolveRefOID(ctx context.Context, repoPath, ref string) (string, error) {
-	res, err := c.RunRead(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
+	res, err := c.RunRead(ctx, repoPath, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil || res.ExitCode != 0 {
 		return "", domain.NewProtocolErrorWith(
 			errcodes.GitCannotResolveRef,

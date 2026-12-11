@@ -2,9 +2,8 @@ package state
 
 import (
 	"context"
-	"strings"
+
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -93,8 +92,9 @@ type LayoutState struct {
 	HistoryFilesPct  *ui.Signal[float32]
 	NavigatorVisible *ui.Signal[bool]
 
-	saveMu    sync.Mutex
-	saveTimer func()
+	saveMu         sync.Mutex
+	saveTimer      func()
+	saveGeneration uint64
 }
 
 // NewLayoutState builds a LayoutState initialized with default GitWave proportions.
@@ -150,17 +150,23 @@ type RepoUIState struct {
 	InlineExplanation  *ui.Signal[string]
 	InlineExplainLine  *ui.Signal[int]
 
+	SigningConfig     *ui.Signal[*gitcli.SigningConfig]
 	CommitMessage     *ui.Signal[string]
 	CommitDraftBackup *ui.Signal[string]
-	AmendTargetSHA    *ui.Signal[string]
+	AmendTarget       *ui.Signal[gitcli.AmendTarget]
+	CommitPending     *ui.Signal[bool]
 	CommitSubject     *ui.Signal[string]
 	CommitBody        *ui.Signal[string]
 	CommitAmend       *ui.Signal[bool]
 
-	Commits              *ui.Signal[[]domain.CommitSummary]
-	GraphRows            *ui.Memo[[]domain.RowArt]
+	Commits              *HistoryList
 	MaxGraphLane         *ui.Memo[int]
 	FixupCommitCount     *ui.Memo[int]
+	graphSession         *gitcli.HistorySession
+	pendingLocate        *gitcli.HistorySession
+	historyBookmark      *historyBookmark
+	HistoryStart         *ui.Signal[string]
+	searchSession        *gitcli.HistorySession
 	HistoryCursor        *ui.Signal[string]
 	HistoryHasMore       *ui.Signal[bool]
 	HistoryLoadingMore   *ui.Signal[bool]
@@ -171,6 +177,8 @@ type RepoUIState struct {
 	CommitDetails        *ui.Signal[*domain.CommitDetails]
 	CommitHeaderExpanded *ui.Signal[bool]
 	SelectedCommitFile   *ui.Signal[string]
+	Inspection           *ui.Signal[*HistoryInspection]
+	SearchPath           *ui.Signal[string]
 	SearchQuery          *ui.Signal[string]
 	SearchAuthor         *ui.Signal[string]
 	HistorySearchOpen    *ui.Signal[bool]
@@ -210,57 +218,14 @@ type RepoUIState struct {
 	SyncOp      *ui.Signal[SyncOp]
 	SyncStage   *ui.Signal[string]
 
-	refreshMu     sync.Mutex
-	refreshActive bool
-	wcLoading     bool
-	resLoading    bool
-	histLoading   bool
+	refreshPending bool // Accessed on the UI thread.
 }
 
 // NewRepoUIState allocates an isolated signal set for repoID.
 func NewRepoUIState(repoID string) *RepoUIState {
-	commits := ui.NewSignalFunc([]domain.CommitSummary(nil), nil)
-	graphRows := ui.NewMemoFunc(func() []domain.RowArt {
-		return domain.Route(commits.Get())
-	}, nil)
-	maxLane := ui.NewMemo(func() int {
-		rows := graphRows.Get()
-		cmts := commits.Get()
-		maxL := 0
-		for i, c := range cmts {
-			if int(c.Lane) > maxL {
-				maxL = int(c.Lane)
-			}
-			if i < len(rows) {
-				for _, p := range rows[i].Through {
-					if int(p) > maxL {
-						maxL = int(p)
-					}
-				}
-				for _, inc := range rows[i].Incoming {
-					if int(inc) > maxL {
-						maxL = int(inc)
-					}
-				}
-				for _, out := range rows[i].Outgoing {
-					if int(out) > maxL {
-						maxL = int(out)
-					}
-				}
-			}
-		}
-		return maxL
-	})
-	fixupCount := ui.NewMemo(func() int {
-		count := 0
-		for _, c := range commits.Get() {
-			sum := strings.TrimSpace(c.MessageSummary)
-			if strings.HasPrefix(sum, "fixup! ") || strings.HasPrefix(sum, "squash! ") {
-				count++
-			}
-		}
-		return count
-	})
+	commits := newHistoryList()
+	maxLane := ui.NewMemo(func() int { commits.Get(); return commits.graph.MaxLane })
+	fixupCount := ui.NewMemo(func() int { commits.Get(); return commits.graph.Fixups })
 	return &RepoUIState{
 		RepoID:                repoID,
 		ActiveTab:             ui.NewSignal(TabHistory),
@@ -278,16 +243,18 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		SelectedLineSide:      ui.NewSignal(0),
 		InlineExplanation:     ui.NewSignal(""),
 		InlineExplainLine:     ui.NewSignal(0),
+		SigningConfig:         ui.NewSignal[*gitcli.SigningConfig](nil),
 		CommitMessage:         ui.NewSignal(""),
 		CommitDraftBackup:     ui.NewSignal(""),
-		AmendTargetSHA:        ui.NewSignal(""),
+		AmendTarget:           ui.NewSignal(gitcli.AmendTarget{}),
+		CommitPending:         ui.NewSignal(false),
 		CommitSubject:         ui.NewSignal(""),
 		CommitBody:            ui.NewSignal(""),
 		CommitAmend:           ui.NewSignal(false),
 		Commits:               commits,
-		GraphRows:             graphRows,
 		MaxGraphLane:          maxLane,
 		FixupCommitCount:      fixupCount,
+		HistoryStart:          ui.NewSignal(""),
 		HistoryCursor:         ui.NewSignal(""),
 		HistoryHasMore:        ui.NewSignal(false),
 		HistoryLoadingMore:    ui.NewSignal(false),
@@ -297,6 +264,8 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		CommitDetails:         ui.NewSignal[*domain.CommitDetails](nil),
 		CommitHeaderExpanded:  ui.NewSignal(false),
 		SelectedCommitFile:    ui.NewSignal(""),
+		Inspection:            ui.NewSignal[*HistoryInspection](nil),
+		SearchPath:            ui.NewSignal(""),
 		SearchQuery:           ui.NewSignal(""),
 		SearchAuthor:          ui.NewSignal(""),
 		HistorySearchOpen:     ui.NewSignal(false),
@@ -334,34 +303,21 @@ func NewRepoUIState(repoID string) *RepoUIState {
 	}
 }
 
-func (r *RepoUIState) beginRefresh() {
-	r.refreshMu.Lock()
-	r.refreshActive = true
-	r.wcLoading = true
-	r.resLoading = true
-	r.histLoading = true
-	r.refreshMu.Unlock()
+// requestRefresh coalesces all requests during a running refresh into one follow-up.
+func (r *RepoUIState) requestRefresh() bool {
+	if r.Refreshing.Peek() {
+		r.refreshPending = true
+		return false
+	}
 	r.Refreshing.Set(true)
+	return true
 }
 
-func (r *RepoUIState) setRefreshPart(part string, loading bool) {
-	r.refreshMu.Lock()
-	switch part {
-	case "wc":
-		r.wcLoading = loading
-	case "res":
-		r.resLoading = loading
-	case "history":
-		r.histLoading = loading
-	}
-	done := r.refreshActive && !r.wcLoading && !r.resLoading && !r.histLoading
-	if done {
-		r.refreshActive = false
-	}
-	r.refreshMu.Unlock()
-	if done {
-		r.Refreshing.Set(false)
-	}
+func (r *RepoUIState) finishRefresh() bool {
+	pending := r.refreshPending
+	r.refreshPending = false
+	r.Refreshing.Set(false)
+	return pending
 }
 
 // ChangeCount returns total staged + unstaged + conflicted files in the working copy.
@@ -445,7 +401,7 @@ type AppState struct {
 	Workspaces      *ui.Signal[[]domain.WorkspaceSummary]
 	ActiveWorkspace *ui.Signal[*domain.Workspace]
 	ActiveRepoID    *ui.Signal[string]
-	DirtyRepoIDs    *ui.Signal[map[string]bool]
+	RepoChanges     *ui.Signal[map[string]app.RepoChanges]
 
 	ActiveDialog   *ui.Signal[DialogKind]
 	DialogOpenBool *ui.Signal[bool]
@@ -493,7 +449,8 @@ type AppState struct {
 	repoStates map[string]*RepoUIState
 
 	genMu   sync.Mutex
-	gens    map[string]*atomic.Uint64
+	nextGen uint64
+	gens    map[string]uint64
 	cancels map[string]context.CancelFunc
 
 	// repoSelectMu serializes SelectRepo persistence so an older switch cannot
@@ -517,7 +474,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		Workspaces:             ui.NewSignalFunc([]domain.WorkspaceSummary(nil), nil),
 		ActiveWorkspace:        ui.NewSignal[*domain.Workspace](nil),
 		ActiveRepoID:           ui.NewSignal(""),
-		DirtyRepoIDs:           ui.NewSignalFunc(map[string]bool{}, nil),
+		RepoChanges:            ui.NewSignalFunc(map[string]app.RepoChanges{}, nil),
 		ActiveDialog:           ui.NewSignal(DialogNone),
 		DialogOpenBool:         ui.NewSignal(false),
 		GitBusy:                ui.NewSignal(false),
@@ -549,7 +506,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		SettingsTab:            ui.NewSignal(0),
 		Shortcuts:              ui.NewSignal(domain.DefaultShortcuts),
 		repoStates:             make(map[string]*RepoUIState),
-		gens:                   make(map[string]*atomic.Uint64),
+		gens:                   make(map[string]uint64),
 		cancels:                make(map[string]context.CancelFunc),
 	}
 }
@@ -682,36 +639,27 @@ func (s *AppState) OpenConfirm(title, message, confirmText string, destructive b
 // NextGeneration increments and returns the generation counter for key.
 func (s *AppState) NextGeneration(key string) uint64 {
 	s.genMu.Lock()
-	c, ok := s.gens[key]
-	if !ok {
-		c = &atomic.Uint64{}
-		s.gens[key] = c
-	}
-	s.genMu.Unlock()
-	return c.Add(1)
+	defer s.genMu.Unlock()
+	s.nextGen++
+	s.gens[key] = s.nextGen
+	return s.nextGen
 }
 
 // IsCurrentGeneration checks whether gen still matches the latest generation for key.
 func (s *AppState) IsCurrentGeneration(key string, gen uint64) bool {
 	s.genMu.Lock()
-	c := s.gens[key]
-	s.genMu.Unlock()
-	if c == nil {
-		return true
-	}
-	return c.Load() == gen
+	defer s.genMu.Unlock()
+	current, ok := s.gens[key]
+	return ok && current == gen
 }
 
 // startGeneration increments generation for key, cancels any in-flight task with the same key,
 // and registers cancel for the new generation.
 func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64 {
 	s.genMu.Lock()
-	c, ok := s.gens[key]
-	if !ok {
-		c = &atomic.Uint64{}
-		s.gens[key] = c
-	}
-	gen := c.Add(1)
+	s.nextGen++
+	gen := s.nextGen
+	s.gens[key] = gen
 	if prev := s.cancels[key]; prev != nil {
 		prev()
 	}
@@ -726,8 +674,9 @@ func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64
 
 func (s *AppState) clearCancel(key string, gen uint64) {
 	s.genMu.Lock()
-	if c := s.gens[key]; c != nil && c.Load() == gen {
+	if s.gens[key] == gen {
 		delete(s.cancels, key)
+		delete(s.gens, key)
 	}
 	s.genMu.Unlock()
 }
@@ -735,7 +684,8 @@ func (s *AppState) clearCancel(key string, gen uint64) {
 // CancelTask cancels any in-flight RunTask sharing key and advances its generation
 // so any late completion callback is discarded.
 func (s *AppState) CancelTask(key string) {
-	s.startGeneration(key, nil)
+	gen := s.startGeneration(key, nil)
+	s.clearCancel(key, gen)
 }
 
 // RunTask executes work asynchronously in a background goroutine, cancelling any in-flight
@@ -746,16 +696,18 @@ func RunTask[T any](
 	work func(context.Context) (T, error),
 	apply func(T, error),
 ) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.Ctx.Lifetime(), 2*time.Minute)
 	gen := s.startGeneration(key, cancel)
 	go func() {
-		defer func() {
-			cancel()
-			s.clearCancel(key, gen)
-		}()
+		defer cancel()
 		val, err := work(ctx)
+		if s.Ctx.Lifetime().Err() != nil {
+			s.clearCancel(key, gen)
+			return
+		}
 		s.Post(func() {
-			if !s.IsCurrentGeneration(key, gen) {
+			defer s.clearCancel(key, gen)
+			if s.Ctx.Lifetime().Err() != nil || !s.IsCurrentGeneration(key, gen) {
 				return
 			}
 			if apply != nil {
@@ -775,10 +727,28 @@ func (s *AppState) DebounceLayoutSave() {
 		s.Layout.saveTimer()
 		s.Layout.saveTimer = nil
 	}
+	ratios := s.Layout.ToRatios()
+	s.Layout.saveGeneration++
+	generation := s.Layout.saveGeneration
 	t := time.AfterFunc(300*time.Millisecond, func() {
-		ratios := s.Layout.ToRatios()
-		_ = s.Ctx.SaveLayoutRatios(context.Background(), ratios)
+		s.Layout.saveMu.Lock()
+		defer s.Layout.saveMu.Unlock()
+		if generation != s.Layout.saveGeneration || s.Ctx.Lifetime().Err() != nil {
+			return
+		}
+		if err := s.Ctx.SaveLayoutRatios(s.Ctx.Lifetime(), ratios); err != nil {
+			s.Post(func() {
+				if s.Ctx.Lifetime().Err() == nil {
+					s.ShowError(err)
+				}
+			})
+		}
 	})
 	s.Layout.saveTimer = func() { t.Stop() }
 	s.Layout.saveMu.Unlock()
+}
+
+// SavePreference persists a UI preference and makes a storage failure visible.
+func (s *AppState) SavePreference(key string, value any) {
+	s.ShowError(s.Ctx.SavePreference(s.Ctx.Lifetime(), key, value))
 }

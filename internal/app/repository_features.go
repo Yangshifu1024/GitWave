@@ -13,125 +13,125 @@ import (
 )
 
 func (a *AppContext) ListWorktrees(ctx context.Context, workspaceID, repoID string) ([]domain.WorktreeInfo, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.ListWorktrees(ctx, repo.Path)
+	return a.Git.ListWorktrees(ctx, repoPath)
 }
 
 func (a *AppContext) AddWorktree(ctx context.Context, workspaceID, repoID, wtPath, branch string, createBranch bool) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.AddWorktree(ctx, repo.Path, wtPath, branch, createBranch)
+		return a.Git.AddWorktree(ctx, repoPath, wtPath, branch, createBranch)
 	})
 }
 
 func (a *AppContext) RemoveWorktree(ctx context.Context, workspaceID, repoID, nameOrPath string, force bool) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.RemoveWorktree(ctx, repo.Path, nameOrPath, force)
+		return a.Git.RemoveWorktree(ctx, repoPath, nameOrPath, force)
 	})
 }
 
 func (a *AppContext) ListSubmodules(ctx context.Context, workspaceID, repoID string) ([]gitcli.SubmoduleInfo, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.ListSubmodules(ctx, repo.Path)
+	return a.Git.ListSubmodules(ctx, repoPath)
 }
 
 func (a *AppContext) InitSubmodule(ctx context.Context, workspaceID, repoID, name string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.InitSubmodule(ctx, repo.Path, name)
+		return a.Git.InitSubmodule(ctx, repoPath, name)
 	})
 }
 
 func (a *AppContext) UpdateSubmodule(ctx context.Context, workspaceID, repoID, name string, recursive bool) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.UpdateSubmodule(ctx, repo.Path, name, recursive)
+		return a.Git.UpdateSubmodule(ctx, repoPath, name, recursive)
 	})
 }
 
 func (a *AppContext) AddSubmodule(ctx context.Context, workspaceID, repoID, remoteURL, relPath, branch string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.AddSubmodule(ctx, repo.Path, remoteURL, relPath, branch)
+		return a.Git.AddSubmodule(ctx, repoPath, remoteURL, relPath, branch)
 	})
 }
 
 func (a *AppContext) DeinitSubmodule(ctx context.Context, workspaceID, repoID, name string, force bool) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.DeinitSubmodule(ctx, repo.Path, name, force)
+		return a.Git.DeinitSubmodule(ctx, repoPath, name, force)
 	})
 }
 
 func (a *AppContext) GetLfsStatus(ctx context.Context, workspaceID, repoID string) (domain.LfsStatus, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return domain.LfsStatus{}, err
 	}
-	return a.Git.LfsStatus(ctx, repo.Path)
+	return a.Git.LfsStatus(ctx, repoPath)
 }
 
 func (a *AppContext) LfsInstall(ctx context.Context, workspaceID, repoID string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.LfsInstall(ctx, repo.Path)
+		return a.Git.LfsInstall(ctx, repoPath)
 	})
 }
 
 func (a *AppContext) LfsTrack(ctx context.Context, workspaceID, repoID, pattern string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.LfsTrack(ctx, repo.Path, pattern)
+		return a.Git.LfsTrack(ctx, repoPath, pattern)
 	})
 }
 
 func (a *AppContext) LfsUntrack(ctx context.Context, workspaceID, repoID, pattern string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.LfsUntrack(ctx, repo.Path, pattern)
+		return a.Git.LfsUntrack(ctx, repoPath, pattern)
 	})
 }
 
 func (a *AppContext) ReadGitignore(ctx context.Context, workspaceID, repoID string) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
-	workdir, err := a.Git.Workdir(ctx, repo.Path)
+	workdir, err := a.Git.Workdir(ctx, repoPath)
 	if err != nil {
 		return "", err
 	}
@@ -146,11 +146,11 @@ func (a *AppContext) ReadGitignore(ctx context.Context, workspaceID, repoID stri
 }
 
 func (a *AppContext) WriteGitignore(ctx context.Context, workspaceID, repoID, content string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
-	workdir, err := a.Git.Workdir(ctx, repo.Path)
+	workdir, err := a.Git.Workdir(ctx, repoPath)
 	if err != nil {
 		return err
 	}
@@ -163,38 +163,38 @@ func (a *AppContext) WriteGitignore(ctx context.Context, workspaceID, repoID, co
 }
 
 func (a *AppContext) ListHooks(ctx context.Context, workspaceID, repoID string) ([]domain.HookInfo, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.ListHooks(ctx, repo.Path)
+	return a.Git.ListHooks(ctx, repoPath)
 }
 
 func (a *AppContext) ReadHook(ctx context.Context, workspaceID, repoID, name string) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
-	return a.Git.ReadHook(ctx, repo.Path, name)
+	return a.Git.ReadHook(ctx, repoPath, name)
 }
 
 func (a *AppContext) WriteHook(ctx context.Context, workspaceID, repoID, name, content string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.WriteHook(ctx, repo.Path, name, content)
+		return a.Git.WriteHook(ctx, repoPath, name, content)
 	})
 }
 
 // GetGitHubPRTarget resolves the GitHub remote owner/repo and base/head branches for repoID.
 func (a *AppContext) GetGitHubPRTarget(ctx context.Context, workspaceID, repoID string) (githubpr.PRTarget, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return githubpr.PRTarget{}, err
 	}
-	remotes, err := a.Git.ListRemoteDetails(ctx, repo.Path)
+	remotes, err := a.Git.ListRemoteDetails(ctx, repoPath)
 	if err != nil {
 		return githubpr.PRTarget{}, err
 	}
@@ -220,14 +220,14 @@ func (a *AppContext) GetGitHubPRTarget(ctx context.Context, workspaceID, repoID 
 		return githubpr.PRTarget{}, domain.NewProtocolError(errcodes.GitHubOrigin, "no GitHub remote found")
 	}
 
-	wc, err := a.Git.Status(ctx, repo.Path, repo.ID)
+	wc, err := a.Git.Status(ctx, repoPath, repoID)
 	if err != nil {
 		return githubpr.PRTarget{}, err
 	}
 	if wc.Branch == "(detached)" || wc.Branch == "(unborn)" || wc.Branch == "" {
 		return githubpr.PRTarget{}, domain.NewProtocolError(errcodes.GitHubDetached, "check out a branch before creating a PR")
 	}
-	base := a.Git.PRBaseBranch(ctx, repo.Path)
+	base := a.Git.PRBaseBranch(ctx, repoPath)
 	if base == "" {
 		base = "main"
 	}
@@ -242,11 +242,11 @@ func (a *AppContext) GetGitHubPRTarget(ctx context.Context, workspaceID, repoID 
 
 // CreateGitHubPR publishes a PR via `gh` CLI or returns the pre-filled compare URL as fallback.
 func (a *AppContext) CreateGitHubPR(ctx context.Context, workspaceID, repoID, base, head, title, body string, draft, useBrowserFallback bool) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
-	urlStr, err := githubpr.CreatePRWithGH(ctx, a.Git.Runner(), repo.Path, base, head, title, body, draft)
+	urlStr, err := githubpr.CreatePRWithGH(ctx, a.Git.Runner(), repoPath, base, head, title, body, draft)
 	if err == nil {
 		return urlStr, nil
 	}
@@ -255,12 +255,12 @@ func (a *AppContext) CreateGitHubPR(ctx context.Context, workspaceID, repoID, ba
 	}
 	target, tErr := a.GetGitHubPRTarget(ctx, workspaceID, repoID)
 	if tErr != nil {
-		return "", fmt.Errorf("%w (fallback failed: %v)", err, tErr)
+		return "", fmt.Errorf("%w (fallback failed: %w)", err, tErr)
 	}
 	target.BaseBranch = base
 	target.HeadBranch = head
 	compare := githubpr.CompareURL(target, title, body)
-	if openErr := a.ExtTools.OpenURL(compare); openErr != nil {
+	if openErr := a.extTools.OpenURL(compare); openErr != nil {
 		return "", openErr
 	}
 	return compare, nil

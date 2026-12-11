@@ -50,6 +50,7 @@
       "time": "Time"
     },
     "workbench": {
+      "backToHistory": "Back to full history",
       "history": "History",
       "changes": "Changes",
       "navigation": "Repository navigation",

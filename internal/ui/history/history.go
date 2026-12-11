@@ -35,13 +35,6 @@ func View(st *state.AppState) {
 		c := ui.Current()
 		winSize := c.Size()
 
-		graphItems := ui.NewMemoFunc(func() []GraphItem {
-			commits := rs.Commits.Get()
-			art := rs.GraphRows.Get()
-			headSHA := rs.WorkingCopy.Get().SHA
-			return BuildGraphItems(commits, art, headSHA)
-		}, nil)
-
 		var searchMu sync.Mutex
 		var searchTimer *time.Timer
 		stopSearchTimer := func() {
@@ -52,28 +45,39 @@ func View(st *state.AppState) {
 			}
 			searchMu.Unlock()
 		}
-		scheduleSearch := func(q string) {
+		type filters struct{ query, author, path string }
+		currentFilters := func() filters { return filters{rs.SearchQuery.Peek(), rs.SearchAuthor.Peek(), rs.SearchPath.Peek()} }
+		ui.OnCleanup(stopSearchTimer)
+		clearSearch := func() {
+			stopSearchTimer()
+			rs.SearchQuery.Set("")
+			rs.SearchPath.Set("")
+			rs.SearchAuthor.Set("")
+			st.ClearHistorySearch(rs.RepoID)
+		}
+		scheduleSearch := func(q filters) {
 			searchMu.Lock()
 			if searchTimer != nil {
 				searchTimer.Stop()
 			}
 			searchTimer = time.AfterFunc(250*time.Millisecond, func() {
 				st.Post(func() {
-					if ws := st.ActiveWorkspace.Peek(); ws != nil {
-						st.RunHistorySearch(ws.ID, rs.RepoID, q, "", true)
+					if ws := st.ActiveWorkspace.Peek(); ws != nil && st.ActiveRepoID.Peek() == rs.RepoID && rs.HistorySearchOpen.Peek() && q == currentFilters() {
+						st.RunHistorySearch(ws.ID, rs.RepoID, q.query, q.author, true)
 					}
 				})
 			})
 			searchMu.Unlock()
 		}
-		ui.Watch(func() string { return rs.SearchQuery.Get() }, func(q, prev string) {
+		ui.Watch(func() filters { return filters{rs.SearchQuery.Get(), rs.SearchAuthor.Get(), rs.SearchPath.Get()} }, func(q, prev filters) {
 			if q == prev {
 				return
 			}
-			if !rs.HistorySearchOpen.Peek() && q == "" {
+			if !rs.HistorySearchOpen.Peek() && q == (filters{}) {
 				stopSearchTimer()
 				return
 			}
+			st.ClearHistorySearch(rs.RepoID)
 			scheduleSearch(q)
 		})
 
@@ -98,6 +102,7 @@ func View(st *state.AppState) {
 
 				branches.BranchPickerPopover(st, rs)
 				branches.RefreshButton(st, rs)
+				ui.Button(st.Locale.TR("commits.inspect.compare")).OnClick(func() { rs.OpenComparison("", "HEAD", true) })
 
 				ui.Show(func() bool { return rs.FixupCommitCount.Get() > 0 }, func() {
 					ui.Button(func() string {
@@ -125,10 +130,7 @@ func View(st *state.AppState) {
 					next := !rs.HistorySearchOpen.Peek()
 					rs.HistorySearchOpen.Set(next)
 					if !next {
-						stopSearchTimer()
-						rs.SearchQuery.Set("")
-						rs.HistorySearchResults.Set(nil)
-						rs.HistorySearchMatched.Set(nil)
+						clearSearch()
 					}
 				})
 			})
@@ -158,27 +160,21 @@ func View(st *state.AppState) {
 							}).Style(s.Grow(1))
 						sf.OnKey(func(e ui.KeyEvent) bool {
 							if e.Key == ui.KeyEscape {
-								stopSearchTimer()
 								rs.HistorySearchOpen.Set(false)
-								rs.SearchQuery.Set("")
-								rs.HistorySearchResults.Set(nil)
-								rs.HistorySearchMatched.Set(nil)
+								clearSearch()
 								return true
 							}
 							return false
 						})
 						sf.Focus()
+						ui.TextInput(rs.SearchAuthor).Placeholder(st.Locale.TR("commits.inspect.byAuthor")).Style(s.Width(110))
+						ui.TextInput(rs.SearchPath).Placeholder(st.Locale.TR("commits.inspect.byPath")).Style(s.Width(140))
 
-						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(func() {
-							stopSearchTimer()
-							rs.SearchQuery.Set("")
-							rs.HistorySearchResults.Set(nil)
-							rs.HistorySearchMatched.Set(nil)
-						})
+						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(clearSearch)
 					})
 
 					ui.Show(func() bool {
-						return rs.SearchQuery.Get() != "" || len(rs.HistorySearchResults.Get()) > 0
+						return rs.SearchQuery.Get() != "" || rs.SearchAuthor.Get() != "" || rs.SearchPath.Get() != "" || len(rs.HistorySearchResults.Get()) > 0
 					}, func() {
 						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 							ui.Show(rs.HistorySearchRunning, func() {
@@ -231,46 +227,56 @@ func View(st *state.AppState) {
 		topPane := func() {
 			ui.Column().Style(kit.FillAll).Children(func() {
 				collapsibleSearch()
+				ui.Show(func() bool { return rs.HistoryStart.Get() != "" }, func() {
+					ui.Button(st.Locale.TR("app.workbench.backToHistory")).OnClick(func() {
+						if ws := st.ActiveWorkspace.Peek(); ws != nil {
+							st.RestoreHistory(ws.ID, rs.RepoID)
+						}
+					})
+				})
 
 				// Table Header Row (responsive columns + globally aligned Graph column)
 				RenderGraphHeader(st, rs, func() float32 { return winSize.Get().Width })
 
 				// Virtualized commit graph list with keyboard navigation
-				list := ui.List(graphItems, func(it GraphItem) string { return it.Commit.SHA }, func(it GraphItem, r ui.ListRow) {
-					RenderGraphRow(st, rs, it, func() float32 { return winSize.Get().Width })
+				list := ui.List(rs.Commits.Get, func(row *domain.HistoryRow) string { return row.SHA }, func(row *domain.HistoryRow, r ui.ListRow) {
+					ui.Dynamic(func() {
+						rs.Commits.Get()
+						isHead := row.SHA != "" && row.SHA == rs.WorkingCopy.Get().SHA
+						RenderGraphRow(st, rs, GraphItem{Index: row.Index, Commit: row.CommitSummary, Art: row.Art, IsHead: isHead}, func() float32 { return winSize.Get().Width })
+					})
 				}).RowHeight(29).NearEnd(40).EndReached(func(_ int) {
 					if ws := st.ActiveWorkspace.Peek(); ws != nil {
 						st.LoadHistoryMore(ws.ID, rs.RepoID)
 					}
 				}).Style(s.Grow(1), s.Width(s.Fill))
 
-				scrollPending := func(seq uint64, sha string, items []GraphItem) {
+				scrollPending := func(seq uint64, sha string) {
 					if seq == 0 || sha == "" || seq == rs.LocateHandledSeq {
 						return
 					}
-					for i, it := range items {
-						if it.Commit.SHA == sha {
-							rs.LocateHandledSeq = seq
-							list.ScrollTo(i, s.Center)
-							return
-						}
+					if index := rs.Commits.Index(sha); index >= 0 {
+						rs.LocateHandledSeq = seq
+						list.ScrollTo(index, s.Center)
 					}
 				}
 				type locateKey struct {
 					seq   uint64
 					sha   string
-					count int
+					index int
 				}
 				ui.Watch(func() locateKey {
+					rs.Commits.Get()
+					sha := rs.LocateCommitSHA.Get()
 					return locateKey{
 						seq:   rs.LocateCommitSeq.Get(),
-						sha:   rs.LocateCommitSHA.Get(),
-						count: len(graphItems.Get()),
+						sha:   sha,
+						index: rs.Commits.Index(sha),
 					}
 				}, func(cur, _ locateKey) {
-					scrollPending(cur.seq, cur.sha, graphItems.Peek())
+					scrollPending(cur.seq, cur.sha)
 				})
-				scrollPending(rs.LocateCommitSeq.Peek(), rs.LocateCommitSHA.Peek(), graphItems.Peek())
+				scrollPending(rs.LocateCommitSeq.Peek(), rs.LocateCommitSHA.Peek())
 
 				list.OnKey(func(e ui.KeyEvent) bool {
 					return handleCommitListKey(st, rs, e, list)
@@ -279,7 +285,13 @@ func View(st *state.AppState) {
 		}
 
 		bottomPane := func() {
-			CommitDetailsPane(st, rs)
+			ui.DynamicOn(func() *state.HistoryInspection { return rs.Inspection.Get() }, func(req *state.HistoryInspection) {
+				if req == nil {
+					CommitDetailsPane(st, rs)
+					return
+				}
+				renderInspection(st, rs, *req)
+			})
 		}
 
 		ui.Column().Style(kit.FillAll).Children(func() {
@@ -294,19 +306,13 @@ func View(st *state.AppState) {
 	})
 }
 
-func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent, list *ui.ListElement[GraphItem, string]) bool {
+func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent, list *ui.ListElement[*domain.HistoryRow, string]) bool {
 	commits := rs.Commits.Peek()
 	if len(commits) == 0 {
 		return false
 	}
 	cur := rs.SelectedCommit.Peek()
-	idx := -1
-	for i, c := range commits {
-		if c.SHA == cur {
-			idx = i
-			break
-		}
-	}
+	idx := rs.Commits.Index(cur)
 	next := -1
 	switch e.Key {
 	case ui.KeyDown:

@@ -23,6 +23,7 @@ type PreviewOptions struct {
 
 // DiffPreview holds bounded diff results for working copy, commits, or stashes.
 type DiffPreview struct {
+	DiscardToken            string      `json:"-"`
 	Diff                    DiffSummary `json:"diff"`
 	Truncated               bool        `json:"truncated"`
 	TooLarge                bool        `json:"too_large"`
@@ -93,6 +94,7 @@ func (c *GitClient) Preview(ctx context.Context, repoPath string, opts PreviewOp
 		res.SelectedWorktreeDeleted = unstagedPreview.SelectedWorktreeDeleted
 		res.SelectedWorktreeModTime = unstagedPreview.SelectedWorktreeModTime
 		res.SelectedWorktreeSize = unstagedPreview.SelectedWorktreeSize
+		res.DiscardToken = unstagedPreview.DiscardToken
 	}
 	return res, nil
 }
@@ -135,7 +137,7 @@ func (c *GitClient) previewWorkingSide(ctx context.Context, repoPath string, sta
 			args = []string{"diff", "--cached", "--no-ext-diff", "--no-color", "--unified=3", EmptyTreeOID, "--", literalPathspec(relPath)}
 		}
 	} else {
-		args = []string{"diff", "--no-ext-diff", "--no-color", "--unified=3", "--", literalPathspec(relPath)}
+		args = []string{"diff", "--full-index", "--no-ext-diff", "--no-color", "--unified=3", "--", literalPathspec(relPath)}
 	}
 
 	if !staged {
@@ -199,6 +201,11 @@ func (c *GitClient) previewWorkingSide(ctx context.Context, repoPath string, sta
 	}
 
 	bounded, trunc, lc := boundFileDiff(file, expanded)
+	if !staged && !trunc && len(file.Hunks) > 0 && len(diffRes.Stdout) <= patch.MaxPartialPatchBytes {
+		if gitDir, err := c.GitDir(ctx, repoPath); err == nil {
+			preview.DiscardToken = patch.PartialToken(gitDir, false, diffRes.Stdout)
+		}
+	}
 	preview.Diff = NewDiffSummary([]domain.FileDiff{bounded})
 	preview.Truncated = trunc
 	preview.SelectedLineCounts = lc

@@ -74,7 +74,7 @@ func sameDiffPreview(a, b *gitcli.DiffPreview) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	return a.Truncated == b.Truncated &&
+	return a.DiscardToken == b.DiscardToken && a.Truncated == b.Truncated &&
 		a.TooLarge == b.TooLarge &&
 		a.SelectedWorktreeDeleted == b.SelectedWorktreeDeleted &&
 		a.SelectedWorktreeSize == b.SelectedWorktreeSize &&

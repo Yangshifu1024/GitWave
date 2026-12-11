@@ -710,3 +710,30 @@ func TestHistoryGraphHighLaneCountAlignmentHeadless(t *testing.T) {
 		t.Fatalf("expected nil viewportWidth render to succeed, texts=%q", ttNil.Texts())
 	}
 }
+
+func TestCommitSignatureBadgeFollowsVerificationResult(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	sig := ui.NewSignal[*domain.CommitSignature](nil)
+	tt := ui.NewTester(func() {
+		renderFullWidthCommitHeader(st, st.RepoState("repo"), &domain.CommitDetails{SHA: "aaaa", MessageFull: "subject"}, sig.Get)
+	}, 800, 250)
+	t.Cleanup(tt.Close)
+	if tt.HasText("Verified") || tt.HasText("Unverified") {
+		t.Fatal("unsigned commit shows a signature")
+	}
+	for _, tc := range []struct {
+		state domain.SignatureStatus
+		label string
+	}{{domain.SignatureVerified, "Verified"}, {domain.SignatureInvalid, "Invalid signature"}, {domain.SignatureUnverified, "Unverified"}} {
+		sig.Set(&domain.CommitSignature{Status: tc.state, Signer: "Alice", Fingerprint: "ABC"})
+		tt.Frame()
+		if !tt.HasText(tc.label) {
+			t.Fatalf("missing %s badge: %v", tc.label, tt.Texts())
+		}
+	}
+	sig.Set(nil)
+	tt.Frame()
+	if tt.HasText("Unverified") {
+		t.Fatal("stale badge on unsigned commit")
+	}
+}

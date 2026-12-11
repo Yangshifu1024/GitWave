@@ -104,6 +104,8 @@ func TestAppWorkingCopyPartialStageDiscardAndReadFile(t *testing.T) {
 }
 
 func TestAppBranchesHistoryMergeConflictAndRebase(t *testing.T) {
+	// Close the app and its cat-file processes before TempDir removes their working directory.
+	repoDir := filepath.Join(t.TempDir(), "repo")
 	appCtx := setupTestApp(t)
 	ctx := context.Background()
 
@@ -111,7 +113,6 @@ func TestAppBranchesHistoryMergeConflictAndRebase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repoDir := filepath.Join(t.TempDir(), "repo")
 	repo, err := appCtx.InitRepo(ctx, ws.ID, repoDir)
 	if err != nil {
 		t.Fatal(err)

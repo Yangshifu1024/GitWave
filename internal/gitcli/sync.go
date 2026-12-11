@@ -338,7 +338,7 @@ func walkCause(err error) causeInspection {
 			untracked++
 		}
 
-		app, matched := err.(*domain.AppError)
+		app, matched := err.(*domain.AppError) //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		if !matched {
 			if as, ok := err.(interface{ As(any) bool }); ok {
 				matched = as.As(&app)
@@ -357,14 +357,14 @@ func walkCause(err error) causeInspection {
 			}
 		}
 
-		found.canceled = found.canceled || err == context.Canceled
-		found.deadline = found.deadline || err == context.DeadlineExceeded
+		found.canceled = found.canceled || err == context.Canceled         //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
+		found.deadline = found.deadline || err == context.DeadlineExceeded //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		if is, ok := err.(interface{ Is(error) bool }); ok {
 			found.canceled = found.canceled || is.Is(context.Canceled)
 			found.deadline = found.deadline || is.Is(context.DeadlineExceeded)
 		}
 
-		switch u := err.(type) {
+		switch u := err.(type) { //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		case interface{ Unwrap() error }:
 			next := u.Unwrap()
 			wraps = next != nil
@@ -422,7 +422,7 @@ func runnerErrorMessage(err error) (msg string) {
 func detachRunnerCause(err error, found causeInspection) error {
 	var msg string
 	typ := reflect.TypeOf(err)
-	_, structured := err.(*domain.AppError)
+	_, structured := err.(*domain.AppError) //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 	if !found.shared || structured || typ == fmtSingleCause || typ == fmtMultiCause {
 		msg = runnerErrorMessage(err)
 	}
@@ -503,7 +503,7 @@ func (c *GitClient) runStreamingNetworkOp(
 				broker = b
 				extraEnv = b.Env(exe)
 				allowInteractive = true
-				defer func() { _ = broker.Close() }()
+				defer func() { _ = broker.Close() }() //nolint:contextcheck // Broker shutdown must complete after the caller is canceled.
 			}
 		}
 	}
@@ -558,43 +558,65 @@ func (c *GitClient) runStreamingNetworkOp(
 }
 
 type progressStderrWriter struct {
-	mu       sync.Mutex
-	buf      *bytes.Buffer
-	lineBuf  bytes.Buffer
-	progress ProgressFunc
+	mu         sync.Mutex
+	buf        *bytes.Buffer
+	lineBuf    bytes.Buffer
+	pending    []string
+	delivering bool
+	progress   ProgressFunc
 }
 
 func (w *progressStderrWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	_, _ = w.buf.Write(p)
+	n := len(p)
 	if w.progress != nil {
-		for _, b := range p {
-			if b == '\r' || b == '\n' {
-				w.emitLocked()
-			} else {
-				_ = w.lineBuf.WriteByte(b)
+		for len(p) > 0 {
+			i := bytes.IndexAny(p, "\r\n")
+			if i < 0 {
+				w.lineBuf.Write(p)
+				break
 			}
+			w.lineBuf.Write(p[:i])
+			w.queueLine()
+			p = p[i+1:]
 		}
 	}
-	return len(p), nil
+	w.deliverAndUnlock()
+	return n, nil
 }
 
 func (w *progressStderrWriter) Flush() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.progress != nil {
-		w.emitLocked()
+	w.queueLine()
+	w.deliverAndUnlock()
+}
+
+func (w *progressStderrWriter) queueLine() {
+	if w.lineBuf.Len() > 0 {
+		w.pending = append(w.pending, w.lineBuf.String())
+		w.lineBuf.Reset()
 	}
 }
 
-func (w *progressStderrWriter) emitLocked() {
-	if w.lineBuf.Len() == 0 {
+// A single writer drains in order, with callbacks outside the buffer lock.
+func (w *progressStderrWriter) deliverAndUnlock() {
+	if w.delivering || len(w.pending) == 0 {
+		w.mu.Unlock()
 		return
 	}
-	raw := w.lineBuf.String()
-	w.lineBuf.Reset()
-	if phase, pct, ok := ParseProgressLine(raw); ok {
-		w.progress(phase, pct, strings.TrimSpace(raw))
+	w.delivering = true
+	for len(w.pending) > 0 {
+		lines := w.pending
+		w.pending = nil
+		w.mu.Unlock()
+		for _, raw := range lines {
+			if phase, pct, ok := ParseProgressLine(raw); ok {
+				w.progress(phase, pct, strings.TrimSpace(raw))
+			}
+		}
+		w.mu.Lock()
 	}
+	w.delivering = false
+	w.mu.Unlock()
 }

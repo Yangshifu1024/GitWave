@@ -5,6 +5,7 @@
       "history_cursor_expired": "History changed or its cached page expired. Reload history to continue.",
       "binary_missing": "Git executable was not found in PATH. Install Git {{required}} or newer and try again.",
       "version_unsupported": "Installed Git {{found}} is older than the required {{required}}. Please upgrade Git.",
+      "signing_failed": "Signing failed. No commit was created. {{reason}}",
       "index_locked": "Another Git process is holding .git/index.lock. Wait for it to finish or remove the stale lock file.",
       "raw": "Git error: {{detail}}",
       "error": "Git operation failed: {{error}}",
@@ -20,7 +21,7 @@
         "remote_required": "Set a remote for this branch before syncing.",
         "branch_required": "Check out a local branch first."
       },
-      "sync_timeout": "Network operation timed out after {{seconds}}s — check your connection and try again",
+      "sync_timeout": "Git operation timed out. Try again.",
       "sync_cancelled": "Cancelled",
       "delete_remote_branch_failed": "Could not delete the remote branch: {{error}}",
       "delete_remote_changed": "The branch or push destination on {{remote}} changed. Fetch and open Delete Branch again.",

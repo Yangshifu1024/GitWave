@@ -273,14 +273,14 @@ func aboutViewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomi
 				ui.Row().Style(s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Wrap(true)).Children(func() {
 					ui.Button("").Disabled(opening).OnClick(func() {
 						runExternal(func() error {
-							if st.Ctx == nil || st.Ctx.ExtTools == nil {
+							if st.Ctx == nil || !st.Ctx.HasExternalTools() {
 								return nil
 							}
 							dir, err := st.Ctx.DataDir()
 							if err != nil {
 								return err
 							}
-							return st.Ctx.ExtTools.OpenInFileManager(dir)
+							return st.Ctx.OpenInFileManager(dir)
 						})
 					}).Children(func() {
 						icons.Render(icons.FolderOpen, 14)
@@ -289,10 +289,10 @@ func aboutViewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomi
 
 					ui.Button("").Disabled(opening).OnClick(func() {
 						runExternal(func() error {
-							if st.Ctx == nil || st.Ctx.ExtTools == nil {
+							if st.Ctx == nil || !st.Ctx.HasExternalTools() {
 								return nil
 							}
-							return st.Ctx.ExtTools.OpenURL(aboutGitHubURL)
+							return st.Ctx.OpenURL(aboutGitHubURL)
 						})
 					}).Children(func() {
 						icons.Render(icons.GitHub, 14)

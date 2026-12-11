@@ -1,7 +1,8 @@
 {
   "quitGuard": {
     "title": "Uncommitted changes",
-    "description": "The following repositories in this workspace have uncommitted changes:",
+    "description": "The following repositories have uncommitted changes or could not be checked.",
+    "statusUnknown": "Status unknown",
     "fileCount": "{{count}} uncommitted file(s)",
     "cancel": "Cancel",
     "busy": "Wait for the current Git operation to finish before quitting.",

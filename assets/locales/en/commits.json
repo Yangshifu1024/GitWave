@@ -1,5 +1,30 @@
 {
   "commits": {
+    "signature": {
+      "verified": "Verified",
+      "unverified": "Unverified",
+      "invalid": "Invalid signature",
+      "title": "Commit signing",
+      "willSign": "Will be signed with {{format}}",
+      "enabled": "Enabled ({{format}})",
+      "disabled": "Disabled. See git help git-config for commit.gpgSign and user.signingKey."
+    },
+    "inspect": {
+      "emptyHistory": "No commits for this path",
+      "compare": "Compare",
+      "compareCurrent": "Compare with current branch",
+      "fileHistory": "File history",
+      "base": "Base ref or SHA",
+      "target": "Target ref or SHA",
+      "swap": "Swap base and target",
+      "threeDot": "Use merge base (...)",
+      "stats": "{{n}} files, +{{add}} −{{del}}",
+      "limit": "Preview limit reached",
+      "noText": "No text changes to display",
+      "older": "Earlier history may be at {{path}}",
+      "byAuthor": "By author",
+      "byPath": "By path"
+    },
     "action": {
       "cancel": "Cancel",
       "create": "Create",
@@ -43,7 +68,7 @@
     },
     "reset": {
       "confirmTitle": "Reset \"{{name}}\" to {{oid}}?",
-      "confirmDescription": "Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.",
+      "confirmDescription": "Hard reset moves the branch and discards local changes. Undo last Git operation can restore the branch position. Uncommitted changes cannot be recovered.",
       "confirm": "Reset — discard changes",
       "done": "Branch reset to {{oid}}",
       "softOption": "Soft — move HEAD only (keep staged & working tree changes)",

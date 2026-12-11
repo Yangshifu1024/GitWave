@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -53,9 +54,9 @@ func (s *AppState) BootstrapPreferences() {
 			s.AutoRefreshIntervalSec.Set(cfg.IntervalSeconds)
 		}
 	}
-	if s.Ctx.ExtTools != nil {
-		s.DetectedTerminals.Set(s.Ctx.ExtTools.DetectTerminals())
-		s.DetectedEditors.Set(s.Ctx.ExtTools.DetectEditors())
+	if s.Ctx.HasExternalTools() {
+		s.DetectedTerminals.Set(s.Ctx.DetectTerminals())
+		s.DetectedEditors.Set(s.Ctx.DetectEditors())
 	}
 }
 
@@ -125,8 +126,17 @@ func (s *AppState) SelectWorkspace(workspaceID string) {
 		if targetRepo == "" && len(ws.Repos) > 0 {
 			targetRepo = ws.Repos[0].ID
 		}
+		s.RepoChanges.Set(nil)
 		s.SelectRepo(targetRepo)
-		s.RefreshDirtyRepos()
+		if repo := s.ActiveRepo(); repo == nil || repo.Status != domain.RepoStatusActive {
+			RunTask(s, "workspace-badges", func(ctx context.Context) (map[string]app.RepoChanges, error) {
+				return s.Ctx.ProbeRepoChanges(ctx, ws.Repos, "", app.ChangesUnknown)
+			}, func(m map[string]app.RepoChanges, _ error) {
+				if current := s.ActiveWorkspace.Peek(); current != nil && current.ID == workspaceID {
+					s.RepoChanges.Set(m)
+				}
+			})
+		}
 	})
 }
 
@@ -134,6 +144,23 @@ const repoSelectGeneration = "repo.select"
 
 // SelectRepo switches ActiveRepoID, updates file watcher, and refreshes all repo panels.
 func (s *AppState) SelectRepo(repoID string) {
+	if prev := s.ActiveRepoID.Peek(); prev != "" && prev != repoID {
+		old := s.RepoState(prev)
+		s.cancelHistoryLocate(old)
+		if old.historyBookmark != nil {
+			old.historyBookmark.session.Close()
+			old.historyBookmark = nil
+			old.HistoryStart.Set("")
+		}
+		old.graphSession.Close()
+		old.graphSession = nil
+		s.CancelTask("history:" + prev)
+		s.CancelTask("history-more:" + prev)
+		old.HistoryLoadingMore.Set(false)
+		s.CancelTask("refresh:" + prev)
+		old.finishRefresh()
+		s.ClearHistorySearch(prev)
+	}
 	s.ActiveRepoID.Set(repoID)
 	gen := s.NextGeneration(repoSelectGeneration)
 	ws := s.ActiveWorkspace.Peek()
@@ -161,16 +188,21 @@ func (s *AppState) SelectRepo(repoID string) {
 			return
 		}
 		rid := repoID
-		_ = s.Ctx.SetActiveRepo(context.Background(), wsID, &rid)
+		if err := s.Ctx.SetActiveRepo(s.Ctx.Lifetime(), wsID, &rid); err != nil {
+			s.Post(func() {
+				if s.IsCurrentGeneration(repoSelectGeneration, gen) && s.Ctx.Lifetime().Err() == nil {
+					s.ShowError(err)
+				}
+			})
+		}
 		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
 			return
 		}
-		if repoRef == nil || repoRef.Status != domain.RepoStatusActive || s.Ctx.Watcher == nil {
+		if repoRef == nil || repoRef.Status != domain.RepoStatusActive {
 			s.stopWatcherIfCurrent(gen)
 			return
 		}
-		watcher := s.Ctx.Watcher
-		watchGen, err := watcher.WatchWithGeneration(repoRef.Path, func() {
+		watchGen, err := s.Ctx.WatchRepository(repoRef.Path, func() {
 			s.Post(func() {
 				if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
 					return
@@ -181,7 +213,7 @@ func (s *AppState) SelectRepo(repoID string) {
 			})
 		})
 		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
-			watcher.StopIfGeneration(watchGen)
+			s.Ctx.StopRepositoryWatchIfCurrent(watchGen)
 			return
 		}
 		if err != nil {
@@ -208,117 +240,146 @@ func (s *AppState) retireRepoSelection(gen uint64) {
 // stopWatcherIfCurrent stops the watcher when gen is still the latest selection.
 // Caller must hold repoSelectMu.
 func (s *AppState) stopWatcherIfCurrent(gen uint64) {
-	if !s.IsCurrentGeneration(repoSelectGeneration, gen) || s.Ctx == nil || s.Ctx.Watcher == nil {
+	if !s.IsCurrentGeneration(repoSelectGeneration, gen) || s.Ctx == nil {
 		return
 	}
-	s.Ctx.Watcher.Stop()
+	s.Ctx.StopRepositoryWatch()
 }
 
-// RefreshDirtyRepos updates dirty dot indicators for all active repositories in the workspace.
-func (s *AppState) RefreshDirtyRepos() {
-	ws := s.ActiveWorkspace.Peek()
-	if s.Ctx == nil || ws == nil {
-		return
-	}
-	wsID := ws.ID
-	RunTask(s, "dirty-repos:"+wsID, func(ctx context.Context) (map[string]bool, error) {
-		ids, err := s.Ctx.GetDirtyRepos(ctx, wsID)
-		if err != nil {
-			return nil, err
-		}
-		m := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			m[id] = true
-		}
-		return m, nil
-	}, func(m map[string]bool, err error) {
-		if err == nil && m != nil && !maps.Equal(s.DirtyRepoIDs.Peek(), m) {
-			s.DirtyRepoIDs.Set(m)
-		}
-	})
+type repoRefresh struct {
+	wc                        wcResult
+	res                       resBundle
+	history                   domain.CommitPage
+	wcErr, resErr, historyErr error
+	changes                   map[string]app.RepoChanges
 }
 
-// RefreshActiveRepo reloads working copy, state, sidebar references, and initial commit page.
+// RefreshActiveRepo publishes a coherent refresh and coalesces events while it is running.
 func (s *AppState) RefreshActiveRepo() {
-	ws := s.ActiveWorkspace.Peek()
-	repo := s.ActiveRepo()
-	if s.Ctx == nil || ws == nil || ws.ID == "" || repo == nil || repo.ID == "" || repo.Status != domain.RepoStatusActive {
+	ws, repo := s.ActiveWorkspace.Peek(), s.ActiveRepo()
+	if s.Ctx == nil || ws == nil || repo == nil || repo.Status != domain.RepoStatusActive {
 		return
 	}
-	s.RepoState(repo.ID).beginRefresh()
-	s.RefreshWorkingCopy(ws.ID, repo.ID)
-	s.LoadSidebarResources(ws.ID, repo.ID)
-	s.LoadHistoryInitial(ws.ID, repo.ID)
-	s.RefreshDirtyRepos()
-}
-
-// RefreshWorkingCopy fetches working copy files, line counts, repo op state, and conflicts.
-func (s *AppState) RefreshWorkingCopy(workspaceID, repoID string) {
-	if s.Ctx == nil || workspaceID == "" || repoID == "" {
-		return
-	}
+	workspaceID, repoID := ws.ID, repo.ID
 	rs := s.RepoState(repoID)
-	type wcResult struct {
-		wc        domain.WorkingCopy
-		counts    map[gitcli.LineCountKey][2]uint32
-		op        app.RepoOpState
-		conflicts []gitcli.ConflictFile
+	if !rs.requestRefresh() {
+		return
 	}
-	rs.setRefreshPart("wc", true)
-	RunTask(s, "wc:"+repoID, func(ctx context.Context) (wcResult, error) {
-		wc, err := s.Ctx.GetWorkingCopy(ctx, workspaceID, repoID)
-		if err != nil {
-			return wcResult{}, err
+	s.CancelTask("workspace-badges")
+	historyGen := s.startGeneration("history:"+repoID, nil)
+	options := rs.historyPageOptions()
+	s.CancelTask("history-more:" + repoID)
+	rs.HistoryLoadingMore.Set(false)
+	RunTask(s, "refresh:"+repoID, func(ctx context.Context) (repoRefresh, error) {
+		var batch repoRefresh
+		batch.wc, batch.wcErr = s.readWorkingCopy(ctx, workspaceID, repoID)
+		changes := app.ChangesUnknown
+		if batch.wc.wc.RepoID == repoID {
+			changes = app.ChangesClean
+			if len(batch.wc.wc.Files) > 0 {
+				changes = app.ChangesPresent
+			}
 		}
-		counts, _ := s.Ctx.GetLineCounts(ctx, workspaceID, repoID, wc.Files)
-		op, _ := s.Ctx.DetectRepoState(ctx, workspaceID, repoID)
-		var conflicts []gitcli.ConflictFile
-		if op != app.RepoStateClean {
-			conflicts, _ = s.Ctx.ListConflicts(ctx, workspaceID, repoID)
-		}
-		return wcResult{wc: wc, counts: counts, op: op, conflicts: conflicts}, nil
-	}, func(res wcResult, err error) {
-		rs.setRefreshPart("wc", false)
-		if err != nil {
-			s.ShowError(err)
+		batch.res, batch.resErr = s.readResources(ctx, workspaceID, repoID)
+		batch.history, batch.historyErr = s.Ctx.GetCommitPage(ctx, workspaceID, repoID, options)
+		batch.changes, _ = s.Ctx.ProbeRepoChanges(ctx, ws.Repos, repoID, changes)
+		return batch, nil
+	}, func(batch repoRefresh, _ error) {
+		defer s.clearCancel("history:"+repoID, historyGen)
+		pending := rs.finishRefresh()
+		current := s.ActiveWorkspace.Peek()
+		if current == nil || current.ID != workspaceID || s.ActiveRepoID.Peek() != repoID {
 			return
 		}
-		if !sameWorkingCopy(rs.WorkingCopy.Peek(), res.wc) {
-			rs.WorkingCopy.Set(res.wc)
+		if !maps.Equal(s.RepoChanges.Peek(), batch.changes) {
+			s.RepoChanges.Set(batch.changes)
 		}
-		if res.counts == nil {
-			res.counts = map[gitcli.LineCountKey][2]uint32{}
+		if batch.wcErr == nil {
+			s.applyWorkingCopy(workspaceID, repoID, rs, batch.wc)
+		} else {
+			s.ShowError(batch.wcErr)
 		}
-		if !maps.Equal(rs.LineCounts.Peek(), res.counts) {
-			rs.LineCounts.Set(res.counts)
+		if batch.resErr == nil {
+			s.applyResources(rs, batch.res)
+		} else {
+			s.ShowError(batch.resErr)
 		}
-		rs.RepoOpState.Set(res.op)
-		if !slices.Equal(rs.Conflicts.Peek(), res.conflicts) {
-			rs.Conflicts.Set(res.conflicts)
-		}
-
-		curPath := rs.SelectedFile.Peek()
-		curStaged := rs.SelectedFileStaged.Peek()
-		found := false
-		for _, f := range res.wc.Files {
-			if f.Path == curPath && f.Staged == curStaged {
-				found = true
-				break
-			}
-		}
-		if !found {
-			if len(res.wc.Files) > 0 {
-				rs.SelectedFile.Set(res.wc.Files[0].Path)
-				rs.SelectedFileStaged.Set(res.wc.Files[0].Staged)
+		if s.IsCurrentGeneration("history:"+repoID, historyGen) {
+			if batch.historyErr == nil {
+				s.applyHistory(workspaceID, repoID, rs, batch.history)
 			} else {
-				rs.SelectedFile.Set("")
-				rs.DiffPreview.Set(nil)
+				s.ShowError(batch.historyErr)
 			}
 		}
-		if p := rs.SelectedFile.Peek(); p != "" {
-			s.LoadWorkdirFileDiff(workspaceID, repoID, p, rs.SelectedFileStaged.Peek(), false)
+		if pending {
+			s.RefreshActiveRepo()
 		}
 	})
+}
+
+type wcResult struct {
+	wc        domain.WorkingCopy
+	counts    map[gitcli.LineCountKey][2]uint32
+	op        app.RepoOpState
+	conflicts []gitcli.ConflictFile
+}
+
+func (s *AppState) readWorkingCopy(ctx context.Context, workspaceID, repoID string) (wcResult, error) {
+	wc, err := s.Ctx.GetWorkingCopy(ctx, workspaceID, repoID)
+	if err != nil {
+		return wcResult{}, err
+	}
+	counts, err := s.Ctx.GetLineCounts(ctx, workspaceID, repoID, wc.Files)
+	if err != nil {
+		return wcResult{wc: wc}, err
+	}
+	op, err := s.Ctx.DetectRepoState(ctx, workspaceID, repoID)
+	if err != nil {
+		return wcResult{wc: wc}, err
+	}
+	var conflicts []gitcli.ConflictFile
+	if op != app.RepoStateClean {
+		conflicts, err = s.Ctx.ListConflicts(ctx, workspaceID, repoID)
+	}
+	return wcResult{wc: wc, counts: counts, op: op, conflicts: conflicts}, err
+}
+
+func (s *AppState) applyWorkingCopy(workspaceID, repoID string, rs *RepoUIState, res wcResult) {
+	if !sameWorkingCopy(rs.WorkingCopy.Peek(), res.wc) {
+		rs.WorkingCopy.Set(res.wc)
+	}
+	if res.counts == nil {
+		res.counts = map[gitcli.LineCountKey][2]uint32{}
+	}
+	if !maps.Equal(rs.LineCounts.Peek(), res.counts) {
+		rs.LineCounts.Set(res.counts)
+	}
+	rs.RepoOpState.Set(res.op)
+	if !slices.Equal(rs.Conflicts.Peek(), res.conflicts) {
+		rs.Conflicts.Set(res.conflicts)
+	}
+
+	curPath := rs.SelectedFile.Peek()
+	curStaged := rs.SelectedFileStaged.Peek()
+	found := false
+	for _, f := range res.wc.Files {
+		if f.Path == curPath && f.Staged == curStaged {
+			found = true
+			break
+		}
+	}
+	if !found {
+		if len(res.wc.Files) > 0 {
+			rs.SelectedFile.Set(res.wc.Files[0].Path)
+			rs.SelectedFileStaged.Set(res.wc.Files[0].Staged)
+		} else {
+			rs.SelectedFile.Set("")
+			rs.DiffPreview.Set(nil)
+		}
+	}
+	if p := rs.SelectedFile.Peek(); p != "" {
+		s.LoadWorkdirFileDiff(workspaceID, repoID, p, rs.SelectedFileStaged.Peek(), false)
+	}
 }
 
 // LoadWorkdirFileDiff loads the DiffPreview for a staged or unstaged file in Changes.
@@ -347,117 +408,122 @@ func (s *AppState) LoadWorkdirFileDiff(workspaceID, repoID, filePath string, sta
 	})
 }
 
-// LoadSidebarResources fetches branches, tags, stashes, remotes, worktrees, and submodules.
-func (s *AppState) LoadSidebarResources(workspaceID, repoID string) {
-	if s.Ctx == nil || workspaceID == "" || repoID == "" {
-		return
-	}
-	rs := s.RepoState(repoID)
-	type resBundle struct {
-		branches   []domain.BranchInfo
-		tags       []gitcli.TagInfo
-		stashes    []domain.StashEntry
-		remotes    []gitcli.RemoteInfo
-		worktrees  []domain.WorktreeInfo
-		submodules []gitcli.SubmoduleInfo
-	}
-	rs.setRefreshPart("res", true)
-	RunTask(s, "res:"+repoID, func(ctx context.Context) (resBundle, error) {
-		var out resBundle
-		var err error
-		out.branches, err = s.Ctx.ListBranches(ctx, workspaceID, repoID)
-		if err != nil {
-			return out, err
-		}
-		out.tags, _ = s.Ctx.ListTags(ctx, workspaceID, repoID)
-		out.stashes, _ = s.Ctx.ListStashes(ctx, workspaceID, repoID)
-		out.remotes, _ = s.Ctx.ListRemotes(ctx, workspaceID, repoID)
-		out.worktrees, _ = s.Ctx.ListWorktrees(ctx, workspaceID, repoID)
-		out.submodules, _ = s.Ctx.ListSubmodules(ctx, workspaceID, repoID)
-		return out, nil
-	}, func(res resBundle, err error) {
-		rs.setRefreshPart("res", false)
-		if err != nil {
-			return
-		}
-		if !slices.EqualFunc(rs.Branches.Peek(), res.branches, sameBranchInfo) {
-			rs.Branches.Set(res.branches)
-		}
-		if !slices.Equal(rs.Tags.Peek(), res.tags) {
-			rs.Tags.Set(res.tags)
-		}
-		if !slices.Equal(rs.Stashes.Peek(), res.stashes) {
-			rs.Stashes.Set(res.stashes)
-		}
-		if !slices.Equal(rs.Remotes.Peek(), res.remotes) {
-			rs.Remotes.Set(res.remotes)
-		}
-		if !slices.EqualFunc(rs.Worktrees.Peek(), res.worktrees, sameWorktreeInfo) {
-			rs.Worktrees.Set(res.worktrees)
-		}
-		if !slices.Equal(rs.Submodules.Peek(), res.submodules) {
-			rs.Submodules.Set(res.submodules)
-		}
-	})
+type resBundle struct {
+	branches   []domain.BranchInfo
+	tags       []gitcli.TagInfo
+	stashes    []domain.StashEntry
+	remotes    []gitcli.RemoteInfo
+	worktrees  []domain.WorktreeInfo
+	submodules []gitcli.SubmoduleInfo
 }
 
-// LoadHistoryInitial loads the first commit page for the main repository graph (never replaced by search).
+func (s *AppState) readResources(ctx context.Context, workspaceID, repoID string) (resBundle, error) {
+	var out resBundle
+	var err error
+	out.branches, err = s.Ctx.ListBranches(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	out.tags, err = s.Ctx.ListTags(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	out.stashes, err = s.Ctx.ListStashes(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	out.remotes, err = s.Ctx.ListRemotes(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	out.worktrees, err = s.Ctx.ListWorktrees(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	out.submodules, err = s.Ctx.ListSubmodules(ctx, workspaceID, repoID)
+	if err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (s *AppState) applyResources(rs *RepoUIState, res resBundle) {
+	if !slices.EqualFunc(rs.Branches.Peek(), res.branches, sameBranchInfo) {
+		rs.Branches.Set(res.branches)
+	}
+	if !slices.Equal(rs.Tags.Peek(), res.tags) {
+		rs.Tags.Set(res.tags)
+	}
+	if !slices.Equal(rs.Stashes.Peek(), res.stashes) {
+		rs.Stashes.Set(res.stashes)
+	}
+	if !slices.Equal(rs.Remotes.Peek(), res.remotes) {
+		rs.Remotes.Set(res.remotes)
+	}
+	if !slices.EqualFunc(rs.Worktrees.Peek(), res.worktrees, sameWorktreeInfo) {
+		rs.Worktrees.Set(res.worktrees)
+	}
+	if !slices.Equal(rs.Submodules.Peek(), res.submodules) {
+		rs.Submodules.Set(res.submodules)
+	}
+}
+
+// LoadHistoryInitial reloads just the graph for a standalone navigation request.
 func (s *AppState) LoadHistoryInitial(workspaceID, repoID string) {
 	if s.Ctx == nil || workspaceID == "" || repoID == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
-	s.startGeneration("history-more:"+repoID, nil)
+	s.cancelHistoryLocate(rs)
+	s.CancelTask("history-more:" + repoID)
 	rs.HistoryLoadingMore.Set(false)
-	rs.setRefreshPart("history", true)
+	options := rs.historyPageOptions()
 	RunTask(s, "history:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
-		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
-			Limit: 250,
-		})
+		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, options)
 	}, func(page domain.CommitPage, err error) {
-		rs.setRefreshPart("history", false)
 		if err != nil {
 			s.ShowError(err)
 			return
 		}
-		if !slices.EqualFunc(rs.Commits.Peek(), page.Commits, sameCommitSummary) {
-			rs.Commits.Set(page.Commits)
-		}
-		cursor := ""
-		if page.NextCursor != nil {
-			cursor = *page.NextCursor
-		}
-		rs.HistoryCursor.Set(cursor)
-		rs.HistoryHasMore.Set(page.HasMore)
-		if sel := rs.SelectedCommit.Peek(); sel == "" && len(page.Commits) > 0 {
-			s.SelectCommit(workspaceID, repoID, page.Commits[0].SHA)
-		}
+		s.applyHistory(workspaceID, repoID, rs, page)
 	})
+}
+
+func (rs *RepoUIState) historyPageOptions() gitcli.HistoryPageOptions {
+	if rs.graphSession == nil {
+		rs.graphSession = &gitcli.HistorySession{}
+	}
+	return gitcli.HistoryPageOptions{Limit: 250, Start: rs.HistoryStart.Peek(), Session: rs.graphSession}
+}
+
+func (s *AppState) applyHistory(workspaceID, repoID string, rs *RepoUIState, page domain.CommitPage) {
+	rs.setHistoryPage(page)
+	if rs.SelectedCommit.Peek() == "" && rs.Inspection.Peek() == nil && len(page.Commits) > 0 {
+		s.SelectCommit(workspaceID, repoID, page.Commits[0].SHA)
+	}
 }
 
 // LoadHistoryMore fetches the next page when scrolled near the bottom.
 func (s *AppState) LoadHistoryMore(workspaceID, repoID string) {
 	rs := s.RepoState(repoID)
 	cursor := rs.HistoryCursor.Peek()
-	if s.Ctx == nil || !rs.HistoryHasMore.Peek() || cursor == "" || rs.HistoryLoadingMore.Peek() {
+	if s.Ctx == nil || rs.Refreshing.Peek() || !rs.HistoryHasMore.Peek() || cursor == "" || rs.HistoryLoadingMore.Peek() {
 		return
 	}
+	start, session := rs.HistoryStart.Peek(), rs.graphSession
 	rs.HistoryLoadingMore.Set(true)
 	RunTask(s, "history-more:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
 		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
 			Limit:  250,
-			Cursor: cursor,
+			Cursor: cursor, Start: start, Session: session,
 		})
 	}, func(page domain.CommitPage, err error) {
 		rs.HistoryLoadingMore.Set(false)
 		if err != nil {
+			s.recoverHistoryPage(workspaceID, repoID, err)
 			return
 		}
-		existing := rs.Commits.Peek()
-		combined := make([]domain.CommitSummary, 0, len(existing)+len(page.Commits))
-		combined = append(combined, existing...)
-		combined = append(combined, page.Commits...)
-		rs.Commits.Set(combined)
+		rs.Commits.Append(page.Commits)
 		nextCur := ""
 		if page.NextCursor != nil {
 			nextCur = *page.NextCursor
@@ -467,20 +533,50 @@ func (s *AppState) LoadHistoryMore(workspaceID, repoID string) {
 	})
 }
 
+func (s *AppState) recoverHistoryPage(workspaceID, repoID string, err error) {
+	var appErr *domain.AppError
+	if errors.As(err, &appErr) && appErr.Code == errcodes.GitHistoryCursorExpired {
+		rs := s.RepoState(repoID)
+		rs.HistoryCursor.Set("")
+		rs.HistoryHasMore.Set(false)
+		s.LoadHistoryInitial(workspaceID, repoID)
+		return
+	}
+	s.ShowError(err)
+}
+
+func (s *AppState) ClearHistorySearch(repoID string) {
+	rs := s.RepoState(repoID)
+	s.CancelTask("history-search:" + repoID)
+	rs.searchSession.Close()
+	rs.searchSession = nil
+	rs.HistorySearchResults.Set(nil)
+	rs.HistorySearchMatched.Set(nil)
+	rs.HistorySearchScanned.Set(0)
+	rs.HistorySearchCursor.Set("")
+	rs.HistorySearchHasMore.Set(false)
+	rs.HistorySearchRunning.Set(false)
+}
+
 // RunHistorySearch searches repository history independently while preserving the main commit graph.
 func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, reset bool) {
 	if s.Ctx == nil || workspaceID == "" || repoID == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
-	if query == "" && author == "" {
-		rs.HistorySearchResults.Set(nil)
-		rs.HistorySearchMatched.Set(nil)
-		rs.HistorySearchScanned.Set(0)
-		rs.HistorySearchCursor.Set("")
-		rs.HistorySearchHasMore.Set(false)
+	path := rs.SearchPath.Peek()
+	if author == "" {
+		author = rs.SearchAuthor.Peek()
+	}
+	if query == "" && author == "" && path == "" {
+		s.ClearHistorySearch(repoID)
 		return
 	}
+	if reset || rs.searchSession == nil {
+		rs.searchSession.Close()
+		rs.searchSession = &gitcli.HistorySession{}
+	}
+	session := rs.searchSession
 	cursor := ""
 	if !reset {
 		cursor = rs.HistorySearchCursor.Peek()
@@ -491,10 +587,11 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 	rs.HistorySearchRunning.Set(true)
 	RunTask(s, "history-search:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
 		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
-			Limit:  100,
+			Limit: 100, Session: session,
 			Cursor: cursor,
 			Query:  query,
 			Author: author,
+			Path:   path,
 		})
 	}, func(page domain.CommitPage, err error) {
 		rs.HistorySearchRunning.Set(false)
@@ -509,10 +606,8 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 			for k, v := range rs.HistorySearchMatched.Peek() {
 				matched[k] = v
 			}
-			rs.HistorySearchScanned.Update(func(v int) int { return v + int(page.Scanned) })
-		} else {
-			rs.HistorySearchScanned.Set(int(page.Scanned))
 		}
+		rs.HistorySearchScanned.Set(int(page.Scanned))
 		results = append(results, page.Commits...)
 		for _, c := range results {
 			matched[c.SHA] = true
@@ -528,86 +623,16 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 	})
 }
 
-// LocateCommit ensures commitSHA is selected, requests the history list to scroll it into view,
-// and loads additional pages if needed so it appears in the graph.
-func (s *AppState) LocateCommit(workspaceID, repoID, commitSHA string) {
-	if commitSHA == "" {
-		return
-	}
-	rs := s.RepoState(repoID)
-	rs.DetailMode.Set(DetailDiff)
-	rs.SelectedCommit.Set(commitSHA)
-	rs.LocateCommitSHA.Set(commitSHA)
-	rs.LocateCommitSeq.Update(func(v uint64) uint64 { return v + 1 })
-
-	if s.Ctx == nil || workspaceID == "" {
-		return
-	}
-	s.SelectCommit(workspaceID, repoID, commitSHA)
-	for _, c := range rs.Commits.Peek() {
-		if c.SHA == commitSHA {
-			return
-		}
-	}
-	if rs.HistoryHasMore.Peek() {
-		s.loadHistoryUntilCommit(workspaceID, repoID, commitSHA, 10)
-	}
-}
-
-func (s *AppState) loadHistoryUntilCommit(workspaceID, repoID, commitSHA string, remainingPages int) {
-	if remainingPages <= 0 || s.Ctx == nil {
-		return
-	}
-	rs := s.RepoState(repoID)
-	cursor := rs.HistoryCursor.Peek()
-	if !rs.HistoryHasMore.Peek() || cursor == "" {
-		return
-	}
-	rs.HistoryLoadingMore.Set(true)
-	RunTask(s, "history-more:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
-		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
-			Limit:  250,
-			Cursor: cursor,
-		})
-	}, func(page domain.CommitPage, err error) {
-		rs.HistoryLoadingMore.Set(false)
-		if err != nil {
-			return
-		}
-		existing := rs.Commits.Peek()
-		combined := make([]domain.CommitSummary, 0, len(existing)+len(page.Commits))
-		combined = append(combined, existing...)
-		combined = append(combined, page.Commits...)
-		rs.Commits.Set(combined)
-		nextCur := ""
-		if page.NextCursor != nil {
-			nextCur = *page.NextCursor
-		}
-		rs.HistoryCursor.Set(nextCur)
-		rs.HistoryHasMore.Set(page.HasMore)
-
-		if rs.LocateCommitSHA.Peek() != commitSHA {
-			return
-		}
-		for _, c := range page.Commits {
-			if c.SHA == commitSHA {
-				return
-			}
-		}
-		if page.HasMore && remainingPages > 1 {
-			s.loadHistoryUntilCommit(workspaceID, repoID, commitSHA, remainingPages-1)
-		}
-	})
-}
-
 // SelectCommit loads full CommitDetails for commitSHA.
 func (s *AppState) SelectCommit(workspaceID, repoID, commitSHA string) {
 	if s.Ctx == nil || commitSHA == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
+	s.cancelHistoryLocate(rs)
+	rs.Inspection.Set(nil)
 	rs.SelectedCommit.Set(commitSHA)
-	RunTask(s, "commit:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
+	RunTask(s, "commit-details:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
 		return s.Ctx.GetCommitDetails(ctx, workspaceID, repoID, commitSHA)
 	}, func(det domain.CommitDetails, err error) {
 		if err != nil {
@@ -705,4 +730,21 @@ func (s *AppState) ReadWorktreeOrBlob(ctx context.Context, workspaceID, repoID, 
 // FormatUnixTimestamp formats a commit unix timestamp via app settings.
 func (s *AppState) FormatUnixTimestamp(unixSec int64) string {
 	return time.Unix(unixSec, 0).Local().Format("2006-01-02 15:04")
+}
+
+func (s *AppState) LoadSigningConfig(workspaceID, repoID string) {
+	if s.Ctx == nil || workspaceID == "" || repoID == "" {
+		return
+	}
+	rs := s.RepoState(repoID)
+	RunTask(s, "signing-config:"+repoID, func(ctx context.Context) (gitcli.SigningConfig, error) {
+		return s.Ctx.GetSigningConfig(ctx, workspaceID, repoID)
+	}, func(cfg gitcli.SigningConfig, err error) {
+		if err != nil {
+			rs.SigningConfig.Set(nil)
+			s.ShowError(err)
+			return
+		}
+		rs.SigningConfig.Set(&cfg)
+	})
 }

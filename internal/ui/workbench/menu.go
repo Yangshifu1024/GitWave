@@ -39,6 +39,13 @@ func ApplyAppMenu(st *state.AppState) {
 		}
 	}
 
+	// Start with the platform's complete editing menu (including macOS Speech).
+	editMenu := mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleEditMenu}}).Items()[0]
+	editMenu.Submenu = append(editMenu.Submenu, mygo.Separator(),
+		&mygo.MenuItem{Label: t("menu.undo.action"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, false, nil) }) }},
+		&mygo.MenuItem{Label: t("menu.undo.redo"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, true, nil) }) }},
+	)
+
 	items := []*mygo.MenuItem{
 		{
 			Label: "GitWave",
@@ -70,7 +77,7 @@ func ApplyAppMenu(st *state.AppState) {
 				{Role: mygo.RoleQuit},
 			},
 		},
-		{Role: mygo.RoleEditMenu},
+		editMenu,
 		{
 			Label: t("menu.menus.workspace"),
 			Submenu: []*mygo.MenuItem{
@@ -124,16 +131,16 @@ func ApplyAppMenu(st *state.AppState) {
 				},
 				{
 					Label:    t("menu.repository.openFolder"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-							_ = st.Ctx.ExtTools.OpenInFileManager(repo.Path)
+						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.HasExternalTools() {
+							_ = st.Ctx.OpenInFileManager(repo.Path)
 						}
 					},
 				},
 				{
 					Label:    t("menu.repository.openTerminal"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 						st.Post(func() {
 							if repo := st.ActiveRepo(); repo != nil {
@@ -144,7 +151,7 @@ func ApplyAppMenu(st *state.AppState) {
 				},
 				{
 					Label:    t("menu.repository.openEditor"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 						st.Post(func() {
 							if repo := st.ActiveRepo(); repo != nil {
@@ -296,6 +303,10 @@ func TitleBarMenus(st *state.AppState) {
 		t := st.Locale.T
 
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+			ui.MenuButton(st.Locale.R("menu.menus.edit"), func(m *ui.Menu) {
+				m.Item(t("menu.undo.action")).Disabled(!hasRepo).OnClick(func() { openUndo(st, false, nil) })
+				m.Item(t("menu.undo.redo")).Disabled(!hasRepo).OnClick(func() { openUndo(st, true, nil) })
+			})
 			ui.MenuButton(st.Locale.R("menu.menus.workspace"), func(m *ui.Menu) {
 				m.Item(t("commits.workspace.createTitle") + "…").OnClick(func() { st.OpenDialog(state.DialogCreateWorkspace) })
 				m.Item(t("menu.workspace.rename.text") + "…").Disabled(!hasWS).OnClick(func() { st.OpenDialog(state.DialogRenameWorkspace) })

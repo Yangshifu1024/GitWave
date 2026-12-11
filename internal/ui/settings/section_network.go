@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"context"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -24,7 +23,7 @@ func renderNetworkSection(st *state.AppState, sig *settingsSignals, toast func(s
 		if u := strings.TrimSpace(sig.proxyURL.Peek()); u != "" {
 			ps.ManualURL = &u
 		}
-		if err := st.Ctx.SaveProxySettings(context.Background(), ps); err != nil {
+		if err := st.Ctx.SaveProxySettings(st.Ctx.Lifetime(), ps); err != nil {
 			reportErr(err)
 			return
 		}

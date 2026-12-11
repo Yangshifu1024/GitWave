@@ -148,6 +148,21 @@ func (p CommitPage) MarshalJSON() ([]byte, error) {
 	return json.Marshal(aux)
 }
 
+type SignatureStatus string
+
+const (
+	SignatureVerified   SignatureStatus = "verified"
+	SignatureInvalid    SignatureStatus = "invalid"
+	SignatureUnverified SignatureStatus = "unverified"
+)
+
+// CommitSignature is the result of verifying one signed commit on this machine.
+type CommitSignature struct {
+	Status      SignatureStatus `json:"status"`
+	Signer      string          `json:"signer,omitempty"`
+	Fingerprint string          `json:"fingerprint,omitempty"`
+}
+
 // CommitDetails holds full commit metadata and changed files loaded on demand.
 type CommitDetails struct {
 	SHA         string        `json:"sha"`
