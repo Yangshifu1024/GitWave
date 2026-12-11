@@ -886,7 +886,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 		return nil, ctx.Err()
 	}
 	key := historyLogWalkKey{repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
-	historyOrdMu.Lock()
+	historyOrdMu.Lock() //nolint:contextcheck // This short registry critical section is paired with cancellation checks around walk startup.
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
 		existing.touch()
 		historyOrdMu.Unlock()
@@ -908,7 +908,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	if len(filterHistorySHAs(snap.roots)) == 0 {
 		walk = newEmptyHistoryWalk(key)
 	} else {
-		walk, err = c.startHistoryWalk(repoPath, key, snap, opts)
+		walk, err = c.startHistoryWalk(repoPath, key, snap, opts) //nolint:contextcheck // A cached walk outlives the request that opens its first page.
 		if err != nil {
 			return nil, err
 		}
@@ -931,7 +931,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 		}
 	}
 
-	historyOrdMu.Lock()
+	historyOrdMu.Lock() //nolint:contextcheck // This short registry critical section is paired with cancellation checks around walk startup.
 	var stopped []*historyLogWalk
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
 		stopped = append(stopped, walk)

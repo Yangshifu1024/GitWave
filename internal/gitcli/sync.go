@@ -338,7 +338,7 @@ func walkCause(err error) causeInspection {
 			untracked++
 		}
 
-		app, matched := err.(*domain.AppError)
+		app, matched := err.(*domain.AppError) //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		if !matched {
 			if as, ok := err.(interface{ As(any) bool }); ok {
 				matched = as.As(&app)
@@ -357,14 +357,14 @@ func walkCause(err error) causeInspection {
 			}
 		}
 
-		found.canceled = found.canceled || err == context.Canceled
-		found.deadline = found.deadline || err == context.DeadlineExceeded
+		found.canceled = found.canceled || err == context.Canceled         //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
+		found.deadline = found.deadline || err == context.DeadlineExceeded //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		if is, ok := err.(interface{ Is(error) bool }); ok {
 			found.canceled = found.canceled || is.Is(context.Canceled)
 			found.deadline = found.deadline || is.Is(context.DeadlineExceeded)
 		}
 
-		switch u := err.(type) {
+		switch u := err.(type) { //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 		case interface{ Unwrap() error }:
 			next := u.Unwrap()
 			wraps = next != nil
@@ -422,7 +422,7 @@ func runnerErrorMessage(err error) (msg string) {
 func detachRunnerCause(err error, found causeInspection) error {
 	var msg string
 	typ := reflect.TypeOf(err)
-	_, structured := err.(*domain.AppError)
+	_, structured := err.(*domain.AppError) //nolint:errorlint // Inspect this node only; this bounded walk handles cycles and shared causes.
 	if !found.shared || structured || typ == fmtSingleCause || typ == fmtMultiCause {
 		msg = runnerErrorMessage(err)
 	}
@@ -503,7 +503,7 @@ func (c *GitClient) runStreamingNetworkOp(
 				broker = b
 				extraEnv = b.Env(exe)
 				allowInteractive = true
-				defer func() { _ = broker.Close() }()
+				defer func() { _ = broker.Close() }() //nolint:contextcheck // Broker shutdown must complete after the caller is canceled.
 			}
 		}
 	}

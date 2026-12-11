@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -94,7 +95,7 @@ func (r *SQLiteWorkspaceRepo) Get(ctx context.Context, id string) (*domain.Works
 		updatedAt        int64
 	)
 	err := row.Scan(&wsID, &name, &settingsJSON, &lastActiveRepoID, &createdAt, &updatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

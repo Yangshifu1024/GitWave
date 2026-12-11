@@ -38,7 +38,7 @@ func TestWithWriteLockCancelWhileWaiting(t *testing.T) {
 	cancel()
 
 	err := awaitLock(t, errCh, "cancelled WithWriteLock")
-	if !errors.Is(err, context.Canceled) || err != context.Canceled {
+	if !errors.Is(err, context.Canceled) || err != context.Canceled { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 	if called.Load() {
@@ -80,7 +80,7 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	cancel()
 
 	err := awaitLock(t, errCh, "cancelled WithReadLock")
-	if !errors.Is(err, context.Canceled) || err != context.Canceled {
+	if !errors.Is(err, context.Canceled) || err != context.Canceled { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 	if called.Load() {
@@ -175,7 +175,7 @@ func TestRepoLockAlreadyDoneContext(t *testing.T) {
 				return l.WithReadLock(tc.ctx(t), key, fn)
 			})
 			for _, err := range []error{writeErr, readErr} {
-				if !errors.Is(err, tc.want) || err != tc.want {
+				if !errors.Is(err, tc.want) || err != tc.want { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 					t.Fatalf("error = %v, want %v", err, tc.want)
 				}
 			}
@@ -313,7 +313,7 @@ func TestWithWriteLockDeadlineWhileWaiting(t *testing.T) {
 	waitBeforeRepoLock(t, errCh, started)
 
 	err := awaitLock(t, errCh, "deadline WithWriteLock")
-	if !errors.Is(err, context.DeadlineExceeded) || err != context.DeadlineExceeded {
+	if !errors.Is(err, context.DeadlineExceeded) || err != context.DeadlineExceeded { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 	}
 	if called.Load() {
@@ -341,7 +341,7 @@ func TestWithWriteLockCancelAfterAcquire(t *testing.T) {
 		called = true
 		return nil
 	})
-	if err != context.Canceled {
+	if err != context.Canceled { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 	if called {
@@ -368,7 +368,7 @@ func TestWithReadLockCancelAfterAcquire(t *testing.T) {
 		called = true
 		return nil
 	})
-	if err != context.Canceled {
+	if err != context.Canceled { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 	if called {

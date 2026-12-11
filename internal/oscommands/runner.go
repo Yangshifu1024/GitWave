@@ -109,7 +109,7 @@ func (r *ExecRunner) Run(ctx context.Context, spec CmdSpec) (Result, error) {
 	}, err
 }
 
-func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (int, error) {
+func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (int, error) { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}

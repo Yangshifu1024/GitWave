@@ -104,3 +104,14 @@ jobs:
         with:
           version: latest
           args: --timeout=5m
+      - name: Verify cancellation and wrapped-error diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          diagnostics=$(mktemp)
+          status=0
+          golangci-lint run --enable-only errorlint,contextcheck ./internal/testdata/lintguards >"$diagnostics" 2>&1 || status=$?
+          cat "$diagnostics"
+          test "$status" -eq 1
+          grep -Fq '(contextcheck)' "$diagnostics"
+          grep -Fq '(errorlint)' "$diagnostics"

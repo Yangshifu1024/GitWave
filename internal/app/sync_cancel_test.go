@@ -271,7 +271,7 @@ func TestFetchWorkspaceReposStopsTheBatchWhenTheParentIsCanceled(t *testing.T) {
 	go func() {
 		summary, err := appCtx.FetchWorkspaceRepos(parent, ws.ID)
 		if summary != (domain.WorkspaceFetchSummary{Total: 1, Failed: 1}) {
-			err = fmt.Errorf("unexpected partial summary: %+v (%v)", summary, err)
+			err = fmt.Errorf("unexpected partial summary: %+v (%w)", summary, err)
 		}
 		done <- err
 	}()

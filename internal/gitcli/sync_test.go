@@ -154,7 +154,7 @@ func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
 	if !errors.As(err, &appErr) || appErr == nil || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
 		t.Fatalf("credential inside cycle = %v, want %s", err, errcodes.GitPushAuthFailed)
 	}
-	if appErr == cred || appErr.Cause != nil || cred.Cause != outer {
+	if appErr == cred || appErr.Cause != nil || cred.Cause != outer { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("unsafe cause was not detached without mutating the original credential")
 	}
 }
@@ -198,7 +198,7 @@ func TestDeleteRemoteTagSharedCauseIsCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("shared cause = %v, want context.Canceled", err)
 	}
-	if _, ok := err.(*detachedCauseError); ok || (err != nil && err.Error() == "git error chain cycle") {
+	if _, ok := err.(*detachedCauseError); ok || (err != nil && err.Error() == "git error chain cycle") { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("shared cause was detached as a cycle: %v", err)
 	}
 }
@@ -306,7 +306,7 @@ func TestCredentialWalkHonorsCustomAsAndDetachesItsCause(t *testing.T) {
 	if got == nil || got == cred || got.Code != cred.Code || got.Message != cred.Message || got.Cause != nil {
 		t.Fatalf("custom As credential reused a damaged cause: %v", got)
 	}
-	if cred.Cause != absent {
+	if cred.Cause != absent { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("original cause was overwritten")
 	}
 }
@@ -347,14 +347,14 @@ func TestReturnedCredentialDoesNotExposeSharedCauseGraph(t *testing.T) {
 	}
 	source := domain.NewCredentialError(errcodes.GitPushAuthFailed, "credentials required").WithCause(cause)
 	cred, other := prepareRunnerError(source)
-	if cred == nil || cred == source || cred.Code != source.Code || cred.Cause == cause || other != nil {
+	if cred == nil || cred == source || cred.Code != source.Code || cred.Cause == cause || other != nil { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatalf("prepared credential = %v, %v, want credential with a detached cause", cred, other)
 	}
 	before := calls
 	if !errors.Is(cred, context.Canceled) || errors.Is(cred, context.DeadlineExceeded) || calls != before {
 		t.Fatal("credential matching lost cancellation or traversed the original cause graph")
 	}
-	if source.Cause != cause {
+	if source.Cause != cause { //nolint:errorlint // This assertion checks exact error identity or concrete representation.
 		t.Fatal("original credential cause was overwritten")
 	}
 }
