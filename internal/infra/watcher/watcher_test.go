@@ -214,3 +214,44 @@ func TestRepoWatcherRespectsGitignoreGlobalExcludesAndHotReload(t *testing.T) {
 		t.Fatalf("expected hot-reloaded *.hotgen rule to suppress callback (before=%d after=%d)", afterEdit, got)
 	}
 }
+
+func TestDeepDirectoryEditsBeforeAndAfterWatch(t *testing.T) {
+	root := t.TempDir()
+	deep := filepath.Join(root, "src", "feature", "detail")
+	if err := os.MkdirAll(deep, 0755); err != nil {
+		t.Fatal(err)
+	}
+	w := watcher.NewRepoWatcher(20 * time.Millisecond)
+	t.Cleanup(func() { _ = w.Close() })
+	changes := make(chan struct{}, 8)
+	if err := w.Watch(root, func() {
+		select {
+		case changes <- struct{}{}:
+		default:
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	await := func() {
+		t.Helper()
+		select {
+		case <-changes:
+		case <-time.After(3 * time.Second):
+			t.Fatal("no notification for deep edit")
+		}
+	}
+	write := func(dir string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "f"), []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		await()
+	}
+	write(deep)
+	newDir := filepath.Join(deep, "later", "inner")
+	if err := os.MkdirAll(newDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	await()
+	write(newDir)
+}

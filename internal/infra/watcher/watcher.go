@@ -101,11 +101,11 @@ func (w *RepoWatcher) WatchWithGeneration(repoPath string, onChange func()) (uin
 	drain := startWatcherDrain(fw)
 
 	matcher := loadIgnoreMatcher(repoPath)
-	targets, topDirs := collectWatchDirs(repoPath, matcher)
+	targets, worktreeDirs := collectWatchDirs(repoPath, matcher)
 	for _, target := range append([]string{repoPath}, targets...) {
 		if err := fw.Add(target); err != nil {
-			if _, optional := topDirs[target]; optional {
-				delete(topDirs, target)
+			if _, optional := worktreeDirs[target]; optional {
+				delete(worktreeDirs, target)
 				continue
 			}
 			if target != repoPath && errors.Is(err, os.ErrNotExist) {
@@ -136,7 +136,7 @@ func (w *RepoWatcher) WatchWithGeneration(repoPath string, onChange func()) (uin
 	w.loopDone = done
 	w.loopReady = ready
 	w.watching = repoPath
-	go w.loop(fw, drain.events, drain.errs, repoPath, matcher, topDirs, stopCh, done, ready, onChange)
+	go w.loop(fw, drain.events, drain.errs, repoPath, matcher, worktreeDirs, stopCh, done, ready, onChange)
 	w.mu.Unlock()
 
 	w.finishDetached(prev)
@@ -223,7 +223,7 @@ func (w *RepoWatcher) loop(
 	errs <-chan error,
 	repoPath string,
 	matcher *ignoreMatcher,
-	watchedTopDirs map[string]struct{},
+	watchedDirs map[string]struct{},
 	stopCh <-chan struct{},
 	done chan struct{},
 	ready chan struct{},
@@ -233,6 +233,8 @@ func (w *RepoWatcher) loop(
 	defer w.loops.Add(-1)
 	w.loops.Add(1)
 	gitDir := resolveGitDir(repoPath)
+	notify := false
+	rescan := false
 	var timer *time.Timer
 	var timerC <-chan time.Time
 
@@ -261,29 +263,28 @@ func (w *RepoWatcher) loop(
 			if !ok {
 				return
 			}
-			if !isContentChangeOp(ev.Op) || w.isSuppressed() {
+			if !isContentChangeOp(ev.Op) {
 				continue
 			}
 			cleanName := filepath.Clean(ev.Name)
-			if ev.Op == fsnotify.Write {
-				if cleanName == repoPath || (gitDir != "" && cleanName == filepath.Clean(gitDir)) {
-					continue
-				}
-				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
-					continue
-				}
-			}
-			if isLocalExcludeFile(gitDir, ev.Name) {
-				matcher = loadIgnoreMatcher(repoPath)
-				syncTopLevelWatchDirs(fw, repoPath, matcher, watchedTopDirs)
+			_, wasDir := watchedDirs[cleanName]
+			if ev.Op == fsnotify.Write && (wasDir || cleanName == repoPath || cleanName == gitDir) {
 				continue
 			}
-			if isIgnoreConfigFile(repoPath, ev.Name) {
-				matcher = loadIgnoreMatcher(repoPath)
-				syncTopLevelWatchDirs(fw, repoPath, matcher, watchedTopDirs)
-			} else if shouldIgnorePath(ev.Name) || shouldIgnoreByMatcher(repoPath, ev.Name, matcher) {
+			configChanged := isLocalExcludeFile(gitDir, cleanName) || isIgnoreConfigFile(repoPath, cleanName)
+			if !configChanged && (shouldIgnorePath(cleanName) || shouldIgnoreByMatcher(repoPath, cleanName, matcher)) {
 				continue
 			}
+			if wasDir && ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+				delete(watchedDirs, cleanName)
+				rescan = true
+			}
+			if !rescan && ev.Op&fsnotify.Create != 0 {
+				info, err := os.Lstat(cleanName)
+				rescan = err == nil && info.IsDir()
+			}
+			rescan = rescan || configChanged
+			notify = notify || (!isLocalExcludeFile(gitDir, cleanName) && !w.isSuppressed())
 		case err, ok := <-errs:
 			if !ok {
 				return
@@ -291,12 +292,20 @@ func (w *RepoWatcher) loop(
 			if !errors.Is(err, fsnotify.ErrEventOverflow) || w.isSuppressed() {
 				continue
 			}
+			rescan = true
+			notify = true
 		case <-timerC:
 			timer = nil
 			timerC = nil
-			if !w.isSuppressed() && onChange != nil {
+			if rescan {
+				matcher = loadIgnoreMatcher(repoPath)
+				syncWorktreeDirs(fw, matcher, watchedDirs)
+				rescan = false
+			}
+			if notify && !w.isSuppressed() && onChange != nil {
 				onChange()
 			}
+			notify = false
 			continue
 		}
 		if timer == nil {
@@ -409,8 +418,12 @@ func (d *watcherDrain) run(events <-chan fsnotify.Event, errs <-chan error) {
 				continue
 			}
 			// Drop when the queue is full so this receive never waits on the loop.
-			if drop != nil && len(evBuf) < drainQueueLimit {
-				evBuf = append(evBuf, ev)
+			if drop != nil {
+				if len(evBuf) < drainQueueLimit {
+					evBuf = append(evBuf, ev)
+				} else if len(errBuf) == 0 {
+					errBuf = append(errBuf, fsnotify.ErrEventOverflow)
+				}
 			}
 		case err, ok := <-errs:
 			if !ok {
@@ -444,7 +457,7 @@ func shutdownWatcher(fw fsWatch, d *watcherDrain) {
 
 func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[string]struct{}) {
 	var dirs []string
-	topDirs := make(map[string]struct{})
+	worktreeDirs := make(map[string]struct{})
 	addIfDir := func(p string) {
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			dirs = append(dirs, p)
@@ -460,42 +473,20 @@ func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[st
 	addIfDir(filepath.Join(dotGit, "refs", "heads"))
 	addIfDir(filepath.Join(dotGit, "info"))
 
-	// Watch top-level non-ignored subdirectories inside the worktree.
-	entries, err := os.ReadDir(repoPath)
-	if err == nil {
-		for _, e := range entries {
-			if !e.IsDir() || isNoisyDirName(e.Name()) {
-				continue
-			}
-			if matcher != nil && matcher.Match(e.Name(), true) {
-				continue
-			}
-			sub := filepath.Join(repoPath, e.Name())
-			dirs = append(dirs, sub)
-			topDirs[sub] = struct{}{}
-		}
+	for _, dir := range matcher.dirs {
+		dirs = append(dirs, dir)
+		worktreeDirs[dir] = struct{}{}
 	}
-	return dirs, topDirs
+	return dirs, worktreeDirs
 }
 
-func syncTopLevelWatchDirs(fw fsWatch, repoPath string, matcher *ignoreMatcher, watched map[string]struct{}) {
-	entries, err := os.ReadDir(repoPath)
-	if err != nil {
-		return
-	}
-	wanted := make(map[string]struct{})
-	for _, e := range entries {
-		if !e.IsDir() || isNoisyDirName(e.Name()) {
-			continue
-		}
-		if matcher != nil && matcher.Match(e.Name(), true) {
-			continue
-		}
-		sub := filepath.Join(repoPath, e.Name())
-		wanted[sub] = struct{}{}
-		if _, ok := watched[sub]; !ok {
-			if fw.Add(sub) == nil {
-				watched[sub] = struct{}{}
+func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]struct{}) {
+	wanted := make(map[string]struct{}, len(matcher.dirs))
+	for _, dir := range matcher.dirs {
+		wanted[dir] = struct{}{}
+		if _, exists := watched[dir]; !exists {
+			if fw.Add(dir) == nil {
+				watched[dir] = struct{}{}
 			}
 		}
 	}
@@ -519,11 +510,7 @@ func shouldIgnoreByMatcher(repoPath, absPath string, matcher *ignoreMatcher) boo
 	if slashed == "." || strings.HasPrefix(slashed, "../") || slashed == ".." {
 		return false
 	}
-	isDir := false
-	if info, statErr := os.Stat(absPath); statErr == nil {
-		isDir = info.IsDir()
-	}
-	return matcher.Match(slashed, isDir)
+	return matcher.Match(slashed, false)
 }
 
 func isNoisyDirName(name string) bool {
