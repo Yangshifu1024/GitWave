@@ -24,7 +24,11 @@ func TestPoolDrainsOversizeAndEvictsOnlyIdleEntries(t *testing.T) {
 	}
 	oid := strings.TrimSpace(string(raw))
 	p := NewCatFilePool("git", time.Hour)
-	defer p.Close()
+	t.Cleanup(func() {
+		if err := p.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	_, hdr, err := p.Read(t.Context(), dir, oid, 2)
 	if !errors.Is(err, ErrObjectTooLarge) || hdr.Size != 7 {
 		t.Fatalf("oversize %v %v", hdr, err)
