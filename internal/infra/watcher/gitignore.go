@@ -17,10 +17,11 @@ type ignoreRule struct {
 
 type ignoreMatcher struct {
 	rules []ignoreRule
+	dirs  []string
 }
 
 // loadIgnoreMatcher loads global excludes, <gitDir>/info/exclude, root .gitignore,
-// and watched top-level subdirectory .gitignore files in increasing precedence order.
+// and nested worktree .gitignore files in increasing precedence order.
 func loadIgnoreMatcher(repoPath string) *ignoreMatcher {
 	m := &ignoreMatcher{}
 
@@ -41,19 +42,27 @@ func loadIgnoreMatcher(repoPath string) *ignoreMatcher {
 		m.rules = append(m.rules, parseIgnoreLines("", data)...)
 	}
 
-	entries, err := os.ReadDir(repoPath)
-	if err == nil {
+	// Read child ignore rules before descending, and prune entire ignored subtrees.
+	var visit func(string, string)
+	visit = func(parent, prefix string) {
+		entries, _ := os.ReadDir(parent)
 		for _, e := range entries {
-			if !e.IsDir() || isNoisyDirName(e.Name()) || m.Match(e.Name(), true) {
+			if !e.IsDir() || isNoisyDirName(e.Name()) {
 				continue
 			}
-			subGitignore := filepath.Join(repoPath, e.Name(), ".gitignore")
-			if data, readErr := os.ReadFile(subGitignore); readErr == nil {
-				m.rules = append(m.rules, parseIgnoreLines(e.Name(), data)...)
+			rel := path.Join(prefix, e.Name())
+			if m.Match(rel, true) {
+				continue
 			}
+			dir := filepath.Join(parent, e.Name())
+			m.dirs = append(m.dirs, dir)
+			if data, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err == nil {
+				m.rules = append(m.rules, parseIgnoreLines(rel, data)...)
+			}
+			visit(dir, rel)
 		}
 	}
-
+	visit(repoPath, "")
 	return m
 }
 
@@ -437,7 +446,15 @@ func isIgnoreConfigFile(repoPath, absPath string) bool {
 		return true
 	}
 	parts := strings.Split(slashed, "/")
-	return len(parts) == 2 && parts[1] == ".gitignore" && !isNoisyDirName(parts[0])
+	if parts[len(parts)-1] != ".gitignore" {
+		return false
+	}
+	for _, name := range parts[:len(parts)-1] {
+		if name == ".." || isNoisyDirName(name) {
+			return false
+		}
+	}
+	return true
 }
 
 func isLocalExcludeFile(gitDir, absPath string) bool {
