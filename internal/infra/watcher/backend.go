@@ -17,3 +17,7 @@ type fsWatch interface {
 }
 
 const drainQueueLimit = 64
+
+// treeWatch is provided by backends which can watch descendants with a single
+// root handle. Keeping child directory handles open prevents subtree renames on NTFS.
+type treeWatch interface{ AddTree(root string) error }

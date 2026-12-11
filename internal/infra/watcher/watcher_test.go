@@ -266,4 +266,10 @@ func TestDeepDirectoryEditsBeforeAndAfterWatch(t *testing.T) {
 	}
 	await()
 	write(newDir)
+	renamed := filepath.Join(root, "renamed")
+	if err := os.Rename(filepath.Join(root, "src"), renamed); err != nil {
+		t.Fatal(err)
+	}
+	await()
+	write(filepath.Join(renamed, "feature", "detail", "later", "inner"))
 }
