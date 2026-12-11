@@ -20,7 +20,7 @@
         "remote_required": "同步前请先为此分支设置远程仓库。",
         "branch_required": "请先检出一个本地分支。"
       },
-      "sync_timeout": "网络操作超时（{{seconds}} 秒）——请检查网络后重试",
+      "sync_timeout": "Git 操作超时，请重试。",
       "sync_cancelled": "已取消",
       "delete_remote_branch_failed": "删除远程分支失败：{{error}}",
       "delete_remote_changed": "{{remote}} 上的分支或推送地址已变更。请执行 Fetch 后重新打开删除分支。",

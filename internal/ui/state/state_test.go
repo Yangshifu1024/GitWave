@@ -430,3 +430,22 @@ func TestRefreshActiveRepoAsyncLifecycle(t *testing.T) {
 	}
 	pumpUntilIdle(rs)
 }
+
+func TestRetiredTaskKeysCannotReviveQueuedCallbacks(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	queued := make(chan func(), 1)
+	st.SetPostFunc(func(fn func()) { queued <- fn })
+	run := func(apply func(int, error)) func() {
+		RunTask(st, "temporary", func(context.Context) (int, error) { return 1, nil }, apply)
+		return <-queued
+	}
+	stale := run(func(int, error) { t.Fatal("applied stale result") })
+	st.CancelTask("temporary")
+	applied := false
+	current := run(func(int, error) { applied = true })
+	stale()
+	current()
+	if !applied || len(st.gens) != 0 || len(st.cancels) != 0 {
+		t.Fatal("new task lost or task keys retained")
+	}
+}

@@ -520,3 +520,35 @@ func waitGroup(t *testing.T, wg *sync.WaitGroup, what string) {
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
+
+func TestRepoLockReleasesIdleKeys(t *testing.T) {
+	l := NewRepoLocker()
+	release := holdWrite(t, l, "shared")
+	reader := armBeforeRepoLock(t, l)
+	c, cancel := context.WithCancel(context.Background())
+	errCh := startLock(t, func() error { return l.WithReadLock(c, "shared", func() error { return nil }) })
+	waitBeforeRepoLock(t, errCh, reader)
+	cancel()
+	if err := awaitLock(t, errCh, "cancel"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	refs := l.locks["shared"].refs
+	l.mu.Unlock()
+	if refs != 2 {
+		t.Fatalf("holder + canceled waiter refs=%d", refs)
+	}
+	done := make(chan struct{})
+	l.setAfterCancelUnlockHook(func() { close(done) })
+	release()
+	select {
+	case <-done:
+	case <-time.After(lockTestTimeout):
+		t.Fatal("pending unlock")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.locks) != 0 {
+		t.Fatalf("retained %d lock keys", len(l.locks))
+	}
+}

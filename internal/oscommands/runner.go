@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	// DefaultTimeout is applied when CmdSpec.Timeout == 0.
-	DefaultTimeout = 30 * time.Second
 	// DrainJoinGrace bounds how long we wait for stdout/stderr drain goroutines
 	// after the direct child exits, preventing hangs from daemonized grandchildren.
 	DrainJoinGrace = 5 * time.Second
@@ -39,7 +37,7 @@ type CmdSpec struct {
 	Args          []string
 	Env           []string
 	Stdin         io.Reader
-	Timeout       time.Duration
+	Timeout       time.Duration // Positive values add a deadline to the caller context.
 	LogRedactions []string
 
 	// StdoutFile receives child stdout directly instead of the RunStream writer.
@@ -115,10 +113,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	}
 	runCtx := ctx
 	var cancel context.CancelFunc
-	if spec.Timeout == 0 {
-		runCtx, cancel = context.WithTimeout(ctx, DefaultTimeout)
-		defer cancel()
-	} else if spec.Timeout > 0 {
+	if spec.Timeout > 0 {
 		runCtx, cancel = context.WithTimeout(ctx, spec.Timeout)
 		defer cancel()
 	}

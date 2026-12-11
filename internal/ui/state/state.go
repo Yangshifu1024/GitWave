@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -493,7 +492,8 @@ type AppState struct {
 	repoStates map[string]*RepoUIState
 
 	genMu   sync.Mutex
-	gens    map[string]*atomic.Uint64
+	nextGen uint64
+	gens    map[string]uint64
 	cancels map[string]context.CancelFunc
 
 	// repoSelectMu serializes SelectRepo persistence so an older switch cannot
@@ -549,7 +549,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		SettingsTab:            ui.NewSignal(0),
 		Shortcuts:              ui.NewSignal(domain.DefaultShortcuts),
 		repoStates:             make(map[string]*RepoUIState),
-		gens:                   make(map[string]*atomic.Uint64),
+		gens:                   make(map[string]uint64),
 		cancels:                make(map[string]context.CancelFunc),
 	}
 }
@@ -682,36 +682,27 @@ func (s *AppState) OpenConfirm(title, message, confirmText string, destructive b
 // NextGeneration increments and returns the generation counter for key.
 func (s *AppState) NextGeneration(key string) uint64 {
 	s.genMu.Lock()
-	c, ok := s.gens[key]
-	if !ok {
-		c = &atomic.Uint64{}
-		s.gens[key] = c
-	}
-	s.genMu.Unlock()
-	return c.Add(1)
+	defer s.genMu.Unlock()
+	s.nextGen++
+	s.gens[key] = s.nextGen
+	return s.nextGen
 }
 
 // IsCurrentGeneration checks whether gen still matches the latest generation for key.
 func (s *AppState) IsCurrentGeneration(key string, gen uint64) bool {
 	s.genMu.Lock()
-	c := s.gens[key]
-	s.genMu.Unlock()
-	if c == nil {
-		return true
-	}
-	return c.Load() == gen
+	defer s.genMu.Unlock()
+	current, ok := s.gens[key]
+	return ok && current == gen
 }
 
 // startGeneration increments generation for key, cancels any in-flight task with the same key,
 // and registers cancel for the new generation.
 func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64 {
 	s.genMu.Lock()
-	c, ok := s.gens[key]
-	if !ok {
-		c = &atomic.Uint64{}
-		s.gens[key] = c
-	}
-	gen := c.Add(1)
+	s.nextGen++
+	gen := s.nextGen
+	s.gens[key] = gen
 	if prev := s.cancels[key]; prev != nil {
 		prev()
 	}
@@ -719,6 +710,7 @@ func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64
 		s.cancels[key] = cancel
 	} else {
 		delete(s.cancels, key)
+		delete(s.gens, key)
 	}
 	s.genMu.Unlock()
 	return gen
@@ -726,8 +718,9 @@ func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64
 
 func (s *AppState) clearCancel(key string, gen uint64) {
 	s.genMu.Lock()
-	if c := s.gens[key]; c != nil && c.Load() == gen {
+	if s.gens[key] == gen {
 		delete(s.cancels, key)
+		delete(s.gens, key)
 	}
 	s.genMu.Unlock()
 }
@@ -749,12 +742,10 @@ func RunTask[T any](
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	gen := s.startGeneration(key, cancel)
 	go func() {
-		defer func() {
-			cancel()
-			s.clearCancel(key, gen)
-		}()
+		defer cancel()
 		val, err := work(ctx)
 		s.Post(func() {
+			defer s.clearCancel(key, gen)
 			if !s.IsCurrentGeneration(key, gen) {
 				return
 			}

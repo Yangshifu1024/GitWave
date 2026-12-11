@@ -21,8 +21,6 @@ import (
 
 const (
 	// healthScanTimeout bounds rev-list and cat-file while collecting large blobs.
-	// CmdSpec.Timeout must be positive: a zero value makes ExecRunner apply
-	// DefaultTimeout (30s), which is too short for a full object scan.
 	healthScanTimeout = 5 * time.Minute
 
 	// healthCmdExitWait is how long a parser error waits for git to exit on

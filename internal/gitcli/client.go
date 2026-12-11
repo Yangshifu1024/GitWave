@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
@@ -44,9 +43,6 @@ type GitClient struct {
 	builder      oscommands.GitCmdBuilder
 	locker       *RepoLocker
 	catFile      *batch.CatFilePool
-
-	dirCacheMu sync.RWMutex
-	commonDirs map[string]string
 }
 
 // NewClient constructs a GitClient. Call VerifyGitVersion on startup to enforce git >= 2.32.0.
@@ -68,10 +64,7 @@ func NewClient(opts ClientOptions) (*GitClient, error) {
 		runner = oscommands.NewExecRunner()
 	}
 
-	builder := oscommands.GitCmdBuilder{
-		GitBinary: gitBin,
-		ProxyFunc: opts.ProxyFunc,
-	}
+	builder := oscommands.NewGitCmdBuilder(gitBin, opts.ProxyFunc)
 
 	return &GitClient{
 		gitBinary:    gitBin,
@@ -80,7 +73,6 @@ func NewClient(opts ClientOptions) (*GitClient, error) {
 		builder:      builder,
 		locker:       NewRepoLocker(),
 		catFile:      batch.NewCatFilePool(gitBin, opts.CatFileIdleTimeout),
-		commonDirs:   make(map[string]string),
 	}, nil
 }
 
@@ -115,13 +107,6 @@ func (c *GitClient) VerifyGitVersion(ctx context.Context) (GitVersion, error) {
 // CommonGitDir resolves the canonical common .git directory path for lock keying and worktree grouping.
 func (c *GitClient) CommonGitDir(ctx context.Context, repoPath string) (string, error) {
 	clean := filepath.Clean(repoPath)
-	c.dirCacheMu.RLock()
-	cached, ok := c.commonDirs[clean]
-	c.dirCacheMu.RUnlock()
-	if ok {
-		return cached, nil
-	}
-
 	spec := c.builder.Build(clean, true, false, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	res, err := c.runner.Run(ctx, spec)
 	if err != nil || res.ExitCode != 0 {
@@ -139,9 +124,6 @@ func (c *GitClient) CommonGitDir(ctx context.Context, repoPath string) (string, 
 		dir = eval
 	}
 
-	c.dirCacheMu.Lock()
-	c.commonDirs[clean] = dir
-	c.dirCacheMu.Unlock()
 	return dir, nil
 }
 
@@ -189,13 +171,6 @@ func (c *GitClient) IsBare(ctx context.Context, repoPath string) (bool, error) {
 
 func (c *GitClient) lockKey(ctx context.Context, repoPath string) string {
 	clean := filepath.Clean(repoPath)
-	c.dirCacheMu.RLock()
-	cached, ok := c.commonDirs[clean]
-	c.dirCacheMu.RUnlock()
-	if ok {
-		return cached
-	}
-
 	if !c.customRunner {
 		// Fast-path standard repos without spawning a process.
 		dotGit := filepath.Join(clean, ".git")
@@ -203,9 +178,6 @@ func (c *GitClient) lockKey(ctx context.Context, repoPath string) string {
 			if eval, err := filepath.EvalSymlinks(dotGit); err == nil {
 				dotGit = eval
 			}
-			c.dirCacheMu.Lock()
-			c.commonDirs[clean] = dotGit
-			c.dirCacheMu.Unlock()
 			return dotGit
 		}
 		if dir, err := c.CommonGitDir(ctx, clean); err == nil {
