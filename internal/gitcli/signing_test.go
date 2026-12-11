@@ -45,13 +45,13 @@ func testSignedCommit(t *testing.T, dir, ref string) {
 	}
 }
 
-func writeCommit(t *testing.T, c *gitcli.GitClient, dir, path, content string) string {
+func writeCommit(ctx context.Context, t *testing.T, c *gitcli.GitClient, dir, path, content string) string {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, path), []byte(content+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runRawGit(t, dir, "add", path)
-	sha, err := c.Commit(context.Background(), dir, content)
+	sha, err := c.Commit(ctx, dir, content)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func writeCommit(t *testing.T, c *gitcli.GitClient, dir, path, content string) s
 func TestSSHSigningRewriteOperationsAndVerification(t *testing.T) {
 	ctx := context.Background()
 	dir, c := initTestRepo(t)
-	unsigned := writeCommit(t, c, dir, "a", "base")
+	unsigned := writeCommit(t.Context(), t, c, dir, "a", "base")
 	details, err := c.VerifyCommitSignature(ctx, dir, unsigned)
 	if err != nil || details != nil {
 		t.Fatal(err, details)
@@ -71,7 +71,7 @@ func TestSSHSigningRewriteOperationsAndVerification(t *testing.T) {
 	if err != nil || !cfg.Enabled || cfg.Format != "SSH" || cfg.Key != key {
 		t.Fatal(cfg, err)
 	}
-	sha := writeCommit(t, c, dir, "b", "normal")
+	sha := writeCommit(t.Context(), t, c, dir, "b", "normal")
 	testSignedCommit(t, dir, sha)
 	details, err = c.VerifyCommitSignature(ctx, dir, sha)
 	if err != nil || details == nil || details.Status != "verified" || details.Fingerprint == "" || details.Signer != "test@example.com" {
@@ -103,7 +103,7 @@ func TestSSHSigningRewriteOperationsAndVerification(t *testing.T) {
 	}
 	testSignedCommit(t, dir, amended)
 	runRawGit(t, dir, "checkout", "-b", "topic", unsigned)
-	pick := writeCommit(t, c, dir, "new", "pick")
+	pick := writeCommit(t.Context(), t, c, dir, "new", "pick")
 	runRawGit(t, dir, "checkout", "main")
 	if err := c.CherryPickCommit(ctx, dir, pick); err != nil {
 		t.Fatal(err)
@@ -113,9 +113,9 @@ func TestSSHSigningRewriteOperationsAndVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	testSignedCommit(t, dir, "HEAD")
-	writeCommit(t, c, dir, "a", "main change")
+	writeCommit(t.Context(), t, c, dir, "a", "main change")
 	runRawGit(t, dir, "checkout", "topic")
-	writeCommit(t, c, dir, "a", "topic change")
+	writeCommit(t.Context(), t, c, dir, "a", "topic change")
 	if _, err := c.MergeBranch(ctx, dir, "main", true); err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +133,14 @@ func TestSSHSigningRewriteOperationsAndVerification(t *testing.T) {
 	}
 	testSignedCommit(t, dir, "HEAD")
 	runRawGit(t, dir, "checkout", "-b", "rewrite", unsigned)
-	writeCommit(t, c, dir, "other", "before rebase")
+	writeCommit(t.Context(), t, c, dir, "other", "before rebase")
 	if paused, err := c.RebaseBranch(ctx, dir, "main"); err != nil || paused {
 		t.Fatal(paused, err)
 	}
 	testSignedCommit(t, dir, "HEAD")
 	// Reword, squash, fixup, and edit each generate or amend a signed commit.
 	for _, entry := range []string{"squash", "fixup", "edit"} {
-		writeCommit(t, c, dir, entry, entry)
+		writeCommit(t.Context(), t, c, dir, entry, entry)
 	}
 	todos, err := c.PlanInteractiveRebase(ctx, dir, "main")
 	if err != nil || len(todos) != 4 {
@@ -190,7 +190,7 @@ func TestOpenPGPSigning(t *testing.T) {
 	runRawGit(t, dir, "config", "commit.gpgsign", "true")
 	runRawGit(t, dir, "config", "user.signingkey", "test@example.com")
 	runRawGit(t, dir, "config", "gpg.program", prog)
-	sha := writeCommit(t, c, dir, "a", "gpg")
+	sha := writeCommit(t.Context(), t, c, dir, "a", "gpg")
 	testSignedCommit(t, dir, sha)
 	det, err := c.VerifyCommitSignature(context.Background(), dir, sha)
 	if err != nil || det == nil || det.Status != "verified" || det.Fingerprint == "" {
@@ -201,10 +201,10 @@ func TestOpenPGPSigning(t *testing.T) {
 func TestSigningFailureRetainsStagedWorkAndAbortsRebase(t *testing.T) {
 	ctx := context.Background()
 	dir, c := initTestRepo(t)
-	base := writeCommit(t, c, dir, "a", "base")
-	writeCommit(t, c, dir, "a", "main change")
+	base := writeCommit(t.Context(), t, c, dir, "a", "base")
+	writeCommit(t.Context(), t, c, dir, "a", "main change")
 	runRawGit(t, dir, "checkout", "-b", "topic", base)
-	head := writeCommit(t, c, dir, "b", "topic change")
+	head := writeCommit(t.Context(), t, c, dir, "b", "topic change")
 	runRawGit(t, dir, "config", "commit.gpgsign", "true")
 	runRawGit(t, dir, "config", "gpg.program", filepath.Join(t.TempDir(), "missing-program"))
 	if err := os.WriteFile(filepath.Join(dir, "b"), []byte("staged"), 0600); err != nil {
@@ -241,7 +241,7 @@ func TestSigningFailureRetainsStagedWorkAndAbortsRebase(t *testing.T) {
 		})
 	}
 	runRawGit(t, dir, "config", "commit.gpgsign", "false")
-	unsigned := writeCommit(t, c, dir, "b", "unsigned")
+	unsigned := writeCommit(t.Context(), t, c, dir, "b", "unsigned")
 	if strings.Contains(runRawGit(t, dir, "cat-file", "-p", unsigned), "\ngpgsig ") {
 		t.Fatal("expected unsigned commit")
 	}
@@ -294,7 +294,7 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 		t.Fatal(err, string(out))
 	}
 	runRawGit(t, dir, "config", "user.signingkey", "key::"+strings.TrimSpace(string(public)))
-	testSignedCommit(t, dir, writeCommit(t, c, dir, "a", "agent key"))
+	testSignedCommit(t, dir, writeCommit(t.Context(), t, c, dir, "a", "agent key"))
 }
 
 func TestSigningFailurePreservesExistingChanges(t *testing.T) {
@@ -303,11 +303,11 @@ func TestSigningFailurePreservesExistingChanges(t *testing.T) {
 		for _, mode := range []string{"staged", "unstaged", "partially staged", "untracked"} {
 			t.Run(op+"/"+mode, func(t *testing.T) {
 				dir, c := initTestRepo(t)
-				writeCommit(t, c, dir, "notes", "base")
+				writeCommit(ctx, t, c, dir, "notes", "base")
 				runRawGit(t, dir, "switch", "-c", "topic")
-				writeCommit(t, c, dir, "topic.txt", "topic")
+				writeCommit(ctx, t, c, dir, "topic.txt", "topic")
 				runRawGit(t, dir, "switch", "main")
-				writeCommit(t, c, dir, "main.txt", "main")
+				writeCommit(ctx, t, c, dir, "main.txt", "main")
 				note := filepath.Join(dir, "notes")
 				put := func(path, content string) {
 					t.Helper()
