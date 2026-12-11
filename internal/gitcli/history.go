@@ -226,7 +226,6 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 		return c.commitLogContinued(ctx, repoKey, snap, opts, limit)
 	}
-	var lastStale error
 	for attempt := 0; attempt < 3; attempt++ {
 		snap, err := c.historySnapshot(ctx, repoPath)
 		if err != nil {
@@ -234,16 +233,12 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 		walk, err := c.prepareHistoryWalk(ctx, repoPath, repoKey, snap, opts)
 		if errors.Is(err, errWalkStale) {
-			lastStale = err
 			continue
 		}
 		if err != nil {
 			return domain.CommitPage{}, err
 		}
 		return commitLogFromWalk(ctx, walk, snap, nil, 0, limit)
-	}
-	if lastStale != nil {
-		return domain.CommitPage{}, historyCursorExpired()
 	}
 	return domain.CommitPage{}, historyCursorExpired()
 }
