@@ -575,13 +575,13 @@ func TestHistoryWalkDelayedStartDoesNotPublishOldCount(t *testing.T) {
 		add := exec.Command("git", "add", "f.txt")
 		add.Dir = dir
 		if out, err := add.CombinedOutput(); err != nil {
-			hookErr = fmt.Errorf("add: %v\n%s", err, out)
+			hookErr = fmt.Errorf("add: %w\n%s", err, out)
 			return
 		}
 		commit := exec.Command("git", "commit", "-m", "three")
 		commit.Dir = dir
 		if out, err := commit.CombinedOutput(); err != nil {
-			hookErr = fmt.Errorf("commit: %v\n%s", err, out)
+			hookErr = fmt.Errorf("commit: %w\n%s", err, out)
 		}
 	}
 	t.Cleanup(func() { historyBeforeGitStart = prev })

@@ -255,7 +255,7 @@ func (a *AppContext) CreateGitHubPR(ctx context.Context, workspaceID, repoID, ba
 	}
 	target, tErr := a.GetGitHubPRTarget(ctx, workspaceID, repoID)
 	if tErr != nil {
-		return "", fmt.Errorf("%w (fallback failed: %v)", err, tErr)
+		return "", fmt.Errorf("%w (fallback failed: %w)", err, tErr)
 	}
 	target.BaseBranch = base
 	target.HeadBranch = head

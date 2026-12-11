@@ -4,6 +4,8 @@ linters:
   enable:
     - depguard
     - errcheck
+    - errorlint
+    - contextcheck
     - govet
     - ineffassign
     - staticcheck

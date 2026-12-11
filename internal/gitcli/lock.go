@@ -77,7 +77,7 @@ func (l *RepoLocker) release(key string, rw *repoLock) {
 // A nil ctx is treated as context.Background(). Waiting for the semaphore or
 // the read lock stops when ctx ends; the callback runs only if ctx is still
 // active after both are held. Cancellation does not stop fn once it has started.
-func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error {
+func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -114,7 +114,7 @@ func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() err
 // A nil ctx is treated as context.Background(). Waiting stops when ctx ends;
 // the callback runs only if ctx is still active after the lock is held.
 // Cancellation does not stop fn once it has started.
-func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error {
+func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -225,7 +225,7 @@ func RetryIndexLock(ctx context.Context, fn func() error) error {
 	return retryIndexLockWithBackoffs(ctx, indexLockBackoffs, fn)
 }
 
-func retryIndexLockWithBackoffs(ctx context.Context, backoffs []time.Duration, fn func() error) error {
+func retryIndexLockWithBackoffs(ctx context.Context, backoffs []time.Duration, fn func() error) error { //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	if ctx == nil {
 		ctx = context.Background()
 	}

@@ -254,7 +254,7 @@ func validateSpec(spec string) error {
 
 func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, maxBytes int64) ([]byte, BlobHeader, error) {
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = context.Background() //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, BlobHeader{}, err
