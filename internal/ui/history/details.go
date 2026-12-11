@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -397,6 +398,49 @@ func ancestorDirSet(filePath string) map[string]bool {
 	return out
 }
 
+type treeRowKey struct {
+	path      string
+	directory bool
+}
+
+type changedTreeRow struct {
+	dir      *dirTreeNode
+	file     *domain.FileSummary
+	depth    int
+	expanded bool
+}
+
+func visibleTreeRows(root *dirTreeNode, expanded map[string]bool) []changedTreeRow {
+	// Count whole file slices without visiting individual files. This reserves one
+	// exact allocation even when expanding a single directory with 100,000 files.
+	var count func(*dirTreeNode) int
+	count = func(node *dirTreeNode) int {
+		n := len(node.files) + len(node.dirs)
+		for _, dir := range node.dirs {
+			if expanded[dir.fullPath] {
+				n += count(dir)
+			}
+		}
+		return n
+	}
+	rows := make([]changedTreeRow, 0, count(root))
+	var walk func(*dirTreeNode, int)
+	walk = func(node *dirTreeNode, depth int) {
+		for _, dir := range node.dirs {
+			open := expanded[dir.fullPath]
+			rows = append(rows, changedTreeRow{dir: dir, depth: depth, expanded: open})
+			if open {
+				walk(dir, depth+1)
+			}
+		}
+		for i := range node.files {
+			rows = append(rows, changedTreeRow{file: &node.files[i], depth: depth})
+		}
+	}
+	walk(root, 0)
+	return rows
+}
+
 func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *domain.CommitDetails) {
 	tree := buildFilesTree(det.Files)
 	allDirs := collectDirPaths(tree)
@@ -492,83 +536,76 @@ func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *doma
 				})
 		})
 
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Padding(4)).Children(func() {
-			ui.Dynamic(func() {
-				expanded := expandedDirs.Get()
-				var walk func(n *dirTreeNode, depth int)
-				walk = func(n *dirTreeNode, depth int) {
-					for _, dir := range n.dirs {
-						d := dir
-						isExpanded := expanded[d.fullPath]
-						padL := float32(6 + depth*12)
-						ui.Row().Style(
-							s.Padding(4, 8, 4, padL),
-							s.Gap(5),
-							s.Align(s.Center),
-							s.Radius(6),
-							s.Hover(s.Background(s.Palette.SurfaceHover)),
-						).Children(func() {
-							chev := icons.ChevronRight
-							folder := icons.Folder
-							if isExpanded {
-								chev = icons.ChevronDown
-								folder = icons.FolderOpen
-							}
-							ui.Icon(chev).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
-							ui.Icon(folder).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
-							ui.Text(d.name).Style(s.FontSize(12), s.SingleLine(true))
-						}).OnClick(func() {
-							next := make(map[string]bool)
-							for k, v := range expandedDirs.Peek() {
-								next[k] = v
-							}
-							next[d.fullPath] = !isExpanded
-							expandedDirs.Set(next)
-						})
-						if isExpanded {
-							walk(d, depth+1)
-						}
+		rows := ui.NewMemoFunc(func() []changedTreeRow {
+			return visibleTreeRows(tree, expandedDirs.Get())
+		}, nil)
+		ui.List(rows, func(row changedTreeRow) treeRowKey {
+			if row.dir != nil {
+				return treeRowKey{path: row.dir.fullPath, directory: true}
+			}
+			return treeRowKey{path: row.file.Path}
+		}, func(item changedTreeRow, _ ui.ListRow) {
+			depth := item.depth
+			if d := item.dir; d != nil {
+				isExpanded := item.expanded
+				padL := float32(6 + depth*12)
+				ui.Row().Style(
+					s.Padding(4, 8, 4, padL),
+					s.Gap(5),
+					s.Align(s.Center),
+					s.Radius(6),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+				).Children(func() {
+					chev := icons.ChevronRight
+					folder := icons.Folder
+					if isExpanded {
+						chev = icons.ChevronDown
+						folder = icons.FolderOpen
 					}
-
-					for _, file := range n.files {
-						f := file
-						fileName := f.Path
-						if idx := strings.LastIndexByte(f.Path, '/'); idx >= 0 {
-							fileName = f.Path[idx+1:]
-						}
-						padL := float32(10 + depth*12)
-						row := ui.Row().Style(
-							s.Padding(4, 8, 4, padL),
-							s.Gap(6),
-							s.Align(s.Center),
-							s.Radius(6),
-							s.Dynamic(func() s.Attr {
-								if rs.SelectedCommitFile.Get() == f.Path {
-									return s.Background(s.Palette.Selection)
-								}
-								return s.Attr{}
-							}),
-							s.Hover(s.Background(s.Palette.SurfaceHover)),
-						).Children(func() {
-							kit.FileStatusIcon(string(f.Kind))
-							ui.Text(fileName).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1))
-							if add, del, ok := f.LineCounts(); ok {
-								kit.DiffStatPill(add, del)
-							}
-						}).OnClick(func() {
-							rs.SelectedCommitFile.Set(f.Path)
-							rs.DetailMode.Set(state.DetailDiff)
-						})
-						if f.OldPath != nil && *f.OldPath != "" {
-							row.Tooltip(fmt.Sprintf("%s → %s", *f.OldPath, f.Path))
-						} else {
-							row.Tooltip(f.Path)
-						}
+					ui.Icon(chev).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(folder).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+					ui.Text(d.name).Style(s.FontSize(12), s.SingleLine(true))
+				}).OnClick(func() {
+					next := maps.Clone(expandedDirs.Peek())
+					next[d.fullPath] = !isExpanded
+					expandedDirs.Set(next)
+				})
+				return
+			}
+			f := item.file
+			fileName := f.Path
+			if idx := strings.LastIndexByte(f.Path, '/'); idx >= 0 {
+				fileName = f.Path[idx+1:]
+			}
+			padL := float32(10 + depth*12)
+			row := ui.Row().Style(
+				s.Padding(4, 8, 4, padL),
+				s.Gap(6),
+				s.Align(s.Center),
+				s.Radius(6),
+				s.Dynamic(func() s.Attr {
+					if rs.SelectedCommitFile.Get() == f.Path {
+						return s.Background(s.Palette.Selection)
 					}
+					return s.Attr{}
+				}),
+				s.Hover(s.Background(s.Palette.SurfaceHover)),
+			).Children(func() {
+				kit.FileStatusIcon(string(f.Kind))
+				ui.Text(fileName).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1))
+				if add, del, ok := f.LineCounts(); ok {
+					kit.DiffStatPill(add, del)
 				}
-				walk(tree, 0)
+			}).OnClick(func() {
+				rs.SelectedCommitFile.Set(f.Path)
+				rs.DetailMode.Set(state.DetailDiff)
 			})
-		})
+			if f.OldPath != nil && *f.OldPath != "" {
+				row.Tooltip(fmt.Sprintf("%s → %s", *f.OldPath, f.Path))
+			} else {
+				row.Tooltip(f.Path)
+			}
+		}).RowHeight(26).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4))
 	})
 }
 
