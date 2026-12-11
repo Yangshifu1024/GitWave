@@ -53,7 +53,8 @@ jobs:
       - name: Go tests
         env:
           NO_PROXY: 127.0.0.1
-        run: go test -mod=readonly -count=1 ./...
+        shell: bash
+        run: bash .github/scripts/test-go.sh -mod=readonly -count=1 ./...
       - name: Check translations
         run: python assets/locales/check.py
       - name: Go race detector
@@ -62,29 +63,8 @@ jobs:
           CGO_ENABLED: "1"
         shell: bash
         run: |
-          set -o pipefail
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          if go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/... 2>&1 | tee "$log"; then
-            exit 0
-          else
-            status=$?
-          fi
-          python3 - "$log" <<'PY' || true
-          import sys
-          from pathlib import Path
+          bash .github/scripts/test-go.sh -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
 
-          lines = Path(sys.argv[1]).read_bytes().decode("utf-8", errors="replace").split("\n")
-          races = [i for i, line in enumerate(lines) if "WARNING: DATA RACE" in line][:2]
-          failures = [i for i, line in enumerate(lines) if line.lstrip().startswith(("--- FAIL:", "panic:", "fatal error:"))][:3]
-          snippets = [lines[max(i - 2, 0):i + 33] for i in races]
-          snippets += [lines[max(i - 1, 0):i + 8] for i in failures]
-          for snippet in snippets or [lines[-18:]]:
-              message = "\n".join(snippet).strip()[:3500] or "Go race detector failed without output."
-              escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print("::error::" + escaped)
-          PY
-          exit "$status"
       - name: Build desktop binary
         run: go build -mod=readonly -o build/gitwave .
 
