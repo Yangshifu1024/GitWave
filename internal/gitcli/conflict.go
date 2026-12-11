@@ -142,6 +142,37 @@ func (c *GitClient) ResolveConflict(ctx context.Context, repoPath, relPath, cont
 	return c.StagePaths(ctx, repoPath, []string{relPath})
 }
 
+// KeepConflictDeletion removes an unmerged entry from the index only while
+// the worktree path is absent. A file restored since the read is preserved.
+func (c *GitClient) KeepConflictDeletion(ctx context.Context, repoPath, relPath string) error {
+	workdir, err := c.Workdir(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+	if err := EnsurePathInWorkdir(workdir, relPath); err != nil {
+		return err
+	}
+	pathspec := literalPathspec(relPath)
+	check := func() error {
+		if _, statErr := os.Lstat(filepath.Join(workdir, filepath.FromSlash(relPath))); !os.IsNotExist(statErr) {
+			return fmt.Errorf("cannot stage deletion: %s is no longer missing or cannot be inspected", relPath)
+		}
+		current, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "ls-files", "--unmerged", "-z", "--", pathspec))
+		if err != nil || current.ExitCode != 0 {
+			return ClassifyGitError("ls-files", current, err)
+		}
+		if len(current.Stdout) == 0 {
+			return fmt.Errorf("conflict already resolved: %s", relPath)
+		}
+		return nil
+	}
+	res, err := c.runCheckedWrite(ctx, repoPath, nil, check, "rm", "--cached", "-f", "--", pathspec)
+	if err != nil || res.ExitCode != 0 {
+		return ClassifyGitError("rm", res, err)
+	}
+	return nil
+}
+
 // AbortMerge aborts an in-progress merge (`git merge --abort`).
 func (c *GitClient) AbortMerge(ctx context.Context, repoPath string) error {
 	res, err := c.RunWrite(ctx, repoPath, "merge", "--abort")

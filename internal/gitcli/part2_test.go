@@ -356,3 +356,44 @@ func TestWorktreesHooksLfsAndHealth(t *testing.T) {
 }
 
 var _ = domain.StashActionApply
+
+func TestKeepConflictDeletionRequiresMissingUnmergedPath(t *testing.T) {
+	dir, c := initTestRepo(t)
+	ctx := context.Background()
+	rel := "conflicted.txt"
+	path := filepath.Join(dir, rel)
+	commit := func(message string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(message), 0644); err != nil {
+			t.Fatal(err)
+		}
+		runRawGit(t, dir, "add", "--", rel)
+		runRawGit(t, dir, "commit", "-m", message)
+	}
+	commit("base")
+	runRawGit(t, dir, "switch", "-c", "side")
+	commit("side")
+	runRawGit(t, dir, "switch", "main")
+	commit("main")
+	if res, err := c.MergeBranch(ctx, dir, "side", false); err != nil || res.Kind != gitcli.MergeKindConflicts {
+		t.Fatal(res, err)
+	}
+	if err := c.KeepConflictDeletion(ctx, dir, rel); err == nil {
+		t.Fatal("accepted a present path")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.KeepConflictDeletion(ctx, dir, rel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("recreated worktree file", err)
+	}
+	if got := runRawGit(t, dir, "ls-files", "--", rel); got != "" {
+		t.Fatalf("index still contains %q", got)
+	}
+	if err := c.KeepConflictDeletion(ctx, dir, rel); err == nil {
+		t.Fatal("accepted a resolved path")
+	}
+}

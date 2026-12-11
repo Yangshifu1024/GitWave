@@ -158,6 +158,15 @@ func (a *AppContext) CommitAt(ctx context.Context, workspaceID, repoID, message 
 
 // AmendCommit amends HEAD with message.
 func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, message string) (string, error) {
+	return a.amendCommit(ctx, workspaceID, repoID, message, nil)
+}
+
+// AmendCommitAt amends only the reviewed commit on its original branch.
+func (a *AppContext) AmendCommitAt(ctx context.Context, workspaceID, repoID, message string, expected gitcli.AmendTarget) (string, error) {
+	return a.amendCommit(ctx, workspaceID, repoID, message, &expected)
+}
+
+func (a *AppContext) amendCommit(ctx context.Context, workspaceID, repoID, message string, expected *gitcli.AmendTarget) (string, error) {
 	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
@@ -165,7 +174,11 @@ func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, messa
 	var sha string
 	err = a.runWithWatcherSuppressed(func() error {
 		var cErr error
-		sha, cErr = a.Git.AmendCommit(ctx, repo.Path, message)
+		if expected != nil {
+			sha, cErr = a.Git.AmendCommitAt(ctx, repo.Path, message, *expected)
+		} else {
+			sha, cErr = a.Git.AmendCommit(ctx, repo.Path, message)
+		}
 		return cErr
 	})
 	return sha, err

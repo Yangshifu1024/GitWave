@@ -205,6 +205,14 @@ func (a *AppContext) ResolveConflict(ctx context.Context, workspaceID, repoID, r
 	})
 }
 
+func (a *AppContext) KeepConflictDeletion(ctx context.Context, workspaceID, repoID, relPath string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.runWithWatcherSuppressed(func() error { return a.Git.KeepConflictDeletion(ctx, repo.Path, relPath) })
+}
+
 func (a *AppContext) AbortMerge(ctx context.Context, workspaceID, repoID string) error {
 	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
 	if err != nil {

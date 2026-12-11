@@ -422,6 +422,22 @@ func TestRefreshActiveRepoAsyncLifecycle(t *testing.T) {
 		t.Fatal("expected commits loaded after RefreshActiveRepo")
 	}
 
+	t.Run("details leave queued commit result intact", func(t *testing.T) {
+		var applied bool
+		RunTask(st, "commit:"+rs.RepoID, func(context.Context) (string, error) { return "completed", nil }, func(string, error) { applied = true })
+		// Hold pending callbacks so selection races with delivery of the write result.
+		st.SelectCommit(ws.ID, rs.RepoID, rs.Commits.Peek()[0].SHA)
+		deadline := time.After(3 * time.Second)
+		for !applied {
+			select {
+			case fn := <-postCh:
+				fn()
+			case <-deadline:
+				t.Fatal("selecting history suppressed the commit callback")
+			}
+		}
+	})
+
 	// Re-entrant refresh mid-flight should settle cleanly back to false.
 	st.RefreshActiveRepo()
 	st.RefreshActiveRepo()

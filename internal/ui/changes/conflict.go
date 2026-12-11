@@ -2,6 +2,8 @@ package changes
 
 import (
 	"context"
+	"errors"
+	"os"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -135,27 +137,40 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 	mode := ui.NewSignal(0) // 0=Quick Hunks, 1=3-Way Editor
 	mergedText := ui.NewSignal("")
 	activeBlock := ui.NewSignal(0)
+	loadedPath := ui.NewSignal("")
+	readFailed := ui.NewSignal(false)
+	missingPath := ui.NewSignal("")
 
 	// Load initial worktree conflicted file content via app layer whenever ConflictPath changes.
-	ui.Watch(func() string { return rs.ConflictPath.Get() }, func(relPath, _ string) {
+	load := func(relPath string) {
+		loadedPath.Set("")
+		mergedText.Set("")
+		activeBlock.Set(0)
+		readFailed.Set(false)
+		missingPath.Set("")
 		ws := st.ActiveWorkspace.Peek()
 		if st.Ctx == nil || ws == nil || relPath == "" {
-			mergedText.Set("")
-			activeBlock.Set(0)
 			return
 		}
 		state.RunTask(st, "conflict-read:"+rs.RepoID, func(ctx context.Context) (string, error) {
 			return st.Ctx.ReadWorktreeTextFile(ctx, ws.ID, rs.RepoID, relPath)
 		}, func(raw string, err error) {
+			if rs.ConflictPath.Peek() != relPath {
+				return
+			}
 			if err != nil {
-				mergedText.Set("")
+				readFailed.Set(true)
+				if errors.Is(err, os.ErrNotExist) {
+					missingPath.Set(relPath)
+				}
 				st.ShowError(err)
 				return
 			}
 			mergedText.Set(raw)
-			activeBlock.Set(0)
+			loadedPath.Set(relPath)
 		})
-	})
+	}
+	ui.Watch(func() string { return rs.ConflictPath.Get() }, func(path, _ string) { load(path) })
 
 	blocks := ui.NewMemoFunc(func() []ConflictBlock {
 		return ParseConflictBlocks(mergedText.Get())
@@ -193,6 +208,12 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 			kit.GhostButton(icons.Undo, st.Locale.TR("diff.preview.back"), func() { rs.DetailMode.Set(state.DetailDiff) })
 			ui.Text(rs.ConflictPath).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1))
 			ui.Text(func() string {
+				if readFailed.Get() {
+					return st.Locale.R("common.error")
+				}
+				if loadedPath.Get() != rs.ConflictPath.Get() {
+					return st.Locale.R("common.loading")
+				}
 				n := len(blocks.Get())
 				if n == 0 {
 					return st.Locale.R("conflicts.noConflicts")
@@ -225,30 +246,54 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 				}, st.Locale.T("commits.action.copy"), nil)
 			})
 
-			ui.PrimaryButton(st.Locale.TR("conflicts.markResolved")).Disabled(func() bool {
-				return len(blocks.Get()) > 0
-			}).OnClick(func() {
+			finish := func(keepDeletion bool) {
 				ws := st.ActiveWorkspace.Peek()
-				relPath := rs.ConflictPath.Peek()
-				if st.Ctx == nil || ws == nil || relPath == "" {
+				path := rs.ConflictPath.Peek()
+				if st.Ctx == nil || ws == nil || path == "" {
+					return
+				}
+				if keepDeletion {
+					if missingPath.Peek() != path {
+						return
+					}
+				} else if !conflictReady(path, loadedPath.Peek(), len(blocks.Peek())) {
 					return
 				}
 				content := mergedText.Peek()
-				state.RunTask(st, "resolve-conflict", func(ctx context.Context) (struct{}, error) {
-					return struct{}{}, st.Ctx.ResolveConflict(ctx, ws.ID, rs.RepoID, relPath, content)
+				state.RunTask(st, "resolve-conflict:"+rs.RepoID+":"+path, func(ctx context.Context) (struct{}, error) {
+					if keepDeletion {
+						return struct{}{}, st.Ctx.KeepConflictDeletion(ctx, ws.ID, rs.RepoID, path)
+					}
+					return struct{}{}, st.Ctx.ResolveConflict(ctx, ws.ID, rs.RepoID, path, content)
 				}, func(_ struct{}, err error) {
 					if err != nil {
 						st.ShowError(err)
 						return
 					}
-					rs.DetailMode.Set(state.DetailDiff)
-					ui.Current().Toast(st.Locale.T("conflicts.marked", i18n.P("path", relPath)))
+					if rs.ConflictPath.Peek() == path {
+						rs.DetailMode.Set(state.DetailDiff)
+					}
+					ui.Current().Toast(st.Locale.T("conflicts.marked", i18n.P("path", path)))
 					st.RefreshActiveRepo()
 				})
+			}
+			ui.Show(func() bool { return readFailed.Get() }, func() {
+				ui.Button(st.Locale.TR("common.retry")).OnClick(func() { load(rs.ConflictPath.Peek()) })
 			})
+			ui.Show(func() bool { return missingPath.Get() != "" && rs.ConflictPath.Get() == missingPath.Get() }, func() {
+				ui.Button(st.Locale.TR("conflicts.keepDeletion")).OnClick(func() { finish(true) })
+			})
+			ui.PrimaryButton(st.Locale.TR("conflicts.markResolved")).Disabled(func() bool {
+				return !conflictReady(rs.ConflictPath.Get(), loadedPath.Get(), len(blocks.Get()))
+			}).OnClick(func() { finish(false) })
 		})
 
-		ui.DynamicOn(func() int { return mode.Get() }, func(m int) {
+		ui.Dynamic(func() {
+			path := loadedPath.Get()
+			if path == "" || path != rs.ConflictPath.Get() {
+				return
+			}
+			m := mode.Get()
 			if m == 1 {
 				renderThreeWayEditor(st, rs, mergedText)
 				return
@@ -256,6 +301,10 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 			renderQuickHunkBlocks(st, blocks, mergedText, activeBlock)
 		})
 	})
+}
+
+func conflictReady(selectedPath, loadedPath string, blockCount int) bool {
+	return selectedPath != "" && selectedPath == loadedPath && blockCount == 0
 }
 
 func renderQuickHunkBlocks(st *state.AppState, blocks *ui.Memo[[]ConflictBlock], mergedText *ui.Signal[string], activeBlock *ui.Signal[int]) {

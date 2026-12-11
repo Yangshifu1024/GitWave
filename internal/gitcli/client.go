@@ -235,11 +235,22 @@ func (c *GitClient) RunWrite(ctx context.Context, repoPath string, args ...strin
 
 // RunWriteWithStdin executes a mutating Git command with stdin under write lock and index.lock retries.
 func (c *GitClient) RunWriteWithStdin(ctx context.Context, repoPath string, stdin io.Reader, args ...string) (oscommands.Result, error) {
+	return c.runCheckedWrite(ctx, repoPath, stdin, nil, args...)
+}
+
+// runCheckedWrite validates a reviewed target after acquiring the repository lock,
+// including on each index-lock retry. check must use the runner directly.
+func (c *GitClient) runCheckedWrite(ctx context.Context, repoPath string, stdin io.Reader, check func() error, args ...string) (oscommands.Result, error) {
 	key := c.lockKey(ctx, repoPath)
 	var res oscommands.Result
 	err := c.locker.WithWriteLock(ctx, key, func() error {
 		// Only buffer/retry stdin automatically if stdin is nil or seekable, or on first try.
 		return RetryIndexLock(ctx, func() error {
+			if check != nil {
+				if err := check(); err != nil {
+					return err
+				}
+			}
 			if seeker, ok := stdin.(io.Seeker); ok {
 				_, _ = seeker.Seek(0, io.SeekStart)
 			}

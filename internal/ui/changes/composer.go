@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Yangshifu1024/GitWave/internal/app"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/ai"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
@@ -87,37 +88,51 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 		}
 		wc := rs.WorkingCopy.Peek()
 		if on {
+			if rs.AmendTarget.Peek().SHA != "" {
+				return
+			} // Keep the original target across pane remounts.
 			if cur := rs.CommitMessage.Peek(); strings.TrimSpace(cur) != "" {
 				rs.CommitDraftBackup.Set(cur)
 			}
-			rs.AmendTargetSHA.Set(wc.SHA)
+			rs.AmendTarget.Set(gitcli.AmendTarget{Branch: wc.Branch, SHA: wc.SHA})
 			if wc.HeadMessage != nil && strings.TrimSpace(*wc.HeadMessage) != "" {
 				rs.CommitMessage.Set(strings.TrimSpace(*wc.HeadMessage))
 			}
 		} else {
-			rs.AmendTargetSHA.Set("")
+			rs.AmendTarget.Set(gitcli.AmendTarget{})
 		}
 	})
 
+	targetChanged := func() bool {
+		if !rs.CommitAmend.Get() {
+			return false
+		}
+		wc := rs.WorkingCopy.Get()
+		t := rs.AmendTarget.Get()
+		return t.SHA == "" || t.SHA != wc.SHA || t.Branch != wc.Branch
+	}
+	cannotSubmit := func() bool {
+		return rs.CommitPending.Get() || strings.TrimSpace(rs.CommitMessage.Get()) == "" || targetChanged() || (!rs.CommitAmend.Get() && rs.RepoOpState.Get() != app.RepoStateMerging && stagedCount() == 0)
+	}
 	submitCommit := func() {
 		ws := st.ActiveWorkspace.Peek()
 		if st.Ctx == nil || ws == nil {
 			return
 		}
 		msg := strings.TrimSpace(rs.CommitMessage.Peek())
-		if msg == "" {
+		if cannotSubmit() {
 			return
 		}
 		amend := rs.CommitAmend.Peek()
-		if !amend && rs.RepoOpState.Peek() != app.RepoStateMerging && stagedCount() == 0 {
-			return
-		}
+		target := rs.AmendTarget.Peek()
+		rs.CommitPending.Set(true)
 		state.RunTask(st, "commit:"+rs.RepoID, func(ctx context.Context) (string, error) {
 			if amend {
-				return st.Ctx.AmendCommit(ctx, ws.ID, rs.RepoID, msg)
+				return st.Ctx.AmendCommitAt(ctx, ws.ID, rs.RepoID, msg, target)
 			}
 			return st.Ctx.Commit(ctx, ws.ID, rs.RepoID, msg)
 		}, func(sha string, err error) {
+			rs.CommitPending.Set(false)
 			if err != nil {
 				st.ShowError(err)
 				return
@@ -125,7 +140,7 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 			rs.CommitMessage.Set("")
 			rs.CommitDraftBackup.Set("")
 			rs.CommitAmend.Set(false)
-			rs.AmendTargetSHA.Set("")
+			rs.AmendTarget.Set(gitcli.AmendTarget{})
 			commitType.Set("Type")
 			st.StatusText.Set(st.Locale.T("changes.committed", i18n.P("sha", shortCommit(sha))))
 			st.RefreshActiveRepo()
@@ -252,9 +267,7 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 						Tooltip(st.Locale.R("changes.messageBox.amendTitle"))
 				})
 
-				ui.Show(func() bool {
-					return rs.CommitAmend.Get() && rs.AmendTargetSHA.Get() != "" && rs.WorkingCopy.Get().SHA != rs.AmendTargetSHA.Get()
-				}, func() {
+				ui.Show(targetChanged, func() {
 					ui.Badge(st.Locale.TR("changes.amend.targetChanged")).Style(s.TextColor(s.Palette.Warning))
 				})
 
@@ -328,16 +341,7 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 						return st.Locale.R("changes.messageBox.commitFiles_other", i18n.P("count", n))
 					}
 					return st.Locale.R("changes.messageBox.commit")
-				}).Style(s.Height(28), s.Padding(0, 14), s.MinWidth(84)).Disabled(func() bool {
-					msg := strings.TrimSpace(rs.CommitMessage.Get())
-					if msg == "" {
-						return true
-					}
-					if rs.CommitAmend.Get() || rs.RepoOpState.Get() == app.RepoStateMerging {
-						return false
-					}
-					return stagedCount() == 0
-				}).OnClick(submitCommit)
+				}).Style(s.Height(28), s.Padding(0, 14), s.MinWidth(84)).Disabled(cannotSubmit).OnClick(submitCommit)
 			})
 		})
 	})

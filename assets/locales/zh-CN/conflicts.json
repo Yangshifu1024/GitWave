@@ -25,6 +25,7 @@
     "explain": "AI 解释",
     "explainTitle": "AI 解释（仅作建议）",
     "explainFallback": "主 AI 提供方调用失败——响应由 {{provider}} 提供",
+    "keepDeletion": "保留删除",
     "markResolved": "标记为已解决",
     "sides": {
       "ours": "我方",

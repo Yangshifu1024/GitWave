@@ -607,7 +607,7 @@ func (s *AppState) SelectCommit(workspaceID, repoID, commitSHA string) {
 	}
 	rs := s.RepoState(repoID)
 	rs.SelectedCommit.Set(commitSHA)
-	RunTask(s, "commit:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
+	RunTask(s, "commit-details:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
 		return s.Ctx.GetCommitDetails(ctx, workspaceID, repoID, commitSHA)
 	}, func(det domain.CommitDetails, err error) {
 		if err != nil {
