@@ -93,8 +93,9 @@ type LayoutState struct {
 	HistoryFilesPct  *ui.Signal[float32]
 	NavigatorVisible *ui.Signal[bool]
 
-	saveMu    sync.Mutex
-	saveTimer func()
+	saveMu         sync.Mutex
+	saveTimer      func()
+	saveGeneration uint64
 }
 
 // NewLayoutState builds a LayoutState initialized with default GitWave proportions.
@@ -210,11 +211,7 @@ type RepoUIState struct {
 	SyncOp      *ui.Signal[SyncOp]
 	SyncStage   *ui.Signal[string]
 
-	refreshMu     sync.Mutex
-	refreshActive bool
-	wcLoading     bool
-	resLoading    bool
-	histLoading   bool
+	refreshPending bool // Accessed on the UI thread.
 }
 
 // NewRepoUIState allocates an isolated signal set for repoID.
@@ -334,34 +331,21 @@ func NewRepoUIState(repoID string) *RepoUIState {
 	}
 }
 
-func (r *RepoUIState) beginRefresh() {
-	r.refreshMu.Lock()
-	r.refreshActive = true
-	r.wcLoading = true
-	r.resLoading = true
-	r.histLoading = true
-	r.refreshMu.Unlock()
+// requestRefresh coalesces all requests during a running refresh into one follow-up.
+func (r *RepoUIState) requestRefresh() bool {
+	if r.Refreshing.Peek() {
+		r.refreshPending = true
+		return false
+	}
 	r.Refreshing.Set(true)
+	return true
 }
 
-func (r *RepoUIState) setRefreshPart(part string, loading bool) {
-	r.refreshMu.Lock()
-	switch part {
-	case "wc":
-		r.wcLoading = loading
-	case "res":
-		r.resLoading = loading
-	case "history":
-		r.histLoading = loading
-	}
-	done := r.refreshActive && !r.wcLoading && !r.resLoading && !r.histLoading
-	if done {
-		r.refreshActive = false
-	}
-	r.refreshMu.Unlock()
-	if done {
-		r.Refreshing.Set(false)
-	}
+func (r *RepoUIState) finishRefresh() bool {
+	pending := r.refreshPending
+	r.refreshPending = false
+	r.Refreshing.Set(false)
+	return pending
 }
 
 // ChangeCount returns total staged + unstaged + conflicted files in the working copy.
@@ -445,7 +429,7 @@ type AppState struct {
 	Workspaces      *ui.Signal[[]domain.WorkspaceSummary]
 	ActiveWorkspace *ui.Signal[*domain.Workspace]
 	ActiveRepoID    *ui.Signal[string]
-	DirtyRepoIDs    *ui.Signal[map[string]bool]
+	RepoChanges     *ui.Signal[map[string]app.RepoChanges]
 
 	ActiveDialog   *ui.Signal[DialogKind]
 	DialogOpenBool *ui.Signal[bool]
@@ -517,7 +501,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		Workspaces:             ui.NewSignalFunc([]domain.WorkspaceSummary(nil), nil),
 		ActiveWorkspace:        ui.NewSignal[*domain.Workspace](nil),
 		ActiveRepoID:           ui.NewSignal(""),
-		DirtyRepoIDs:           ui.NewSignalFunc(map[string]bool{}, nil),
+		RepoChanges:            ui.NewSignalFunc(map[string]app.RepoChanges{}, nil),
 		ActiveDialog:           ui.NewSignal(DialogNone),
 		DialogOpenBool:         ui.NewSignal(false),
 		GitBusy:                ui.NewSignal(false),
@@ -746,7 +730,7 @@ func RunTask[T any](
 	work func(context.Context) (T, error),
 	apply func(T, error),
 ) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.Ctx.Lifetime(), 2*time.Minute)
 	gen := s.startGeneration(key, cancel)
 	go func() {
 		defer func() {
@@ -754,8 +738,11 @@ func RunTask[T any](
 			s.clearCancel(key, gen)
 		}()
 		val, err := work(ctx)
+		if s.Ctx.Lifetime().Err() != nil {
+			return
+		}
 		s.Post(func() {
-			if !s.IsCurrentGeneration(key, gen) {
+			if s.Ctx.Lifetime().Err() != nil || !s.IsCurrentGeneration(key, gen) {
 				return
 			}
 			if apply != nil {
@@ -775,10 +762,28 @@ func (s *AppState) DebounceLayoutSave() {
 		s.Layout.saveTimer()
 		s.Layout.saveTimer = nil
 	}
+	ratios := s.Layout.ToRatios()
+	s.Layout.saveGeneration++
+	generation := s.Layout.saveGeneration
 	t := time.AfterFunc(300*time.Millisecond, func() {
-		ratios := s.Layout.ToRatios()
-		_ = s.Ctx.SaveLayoutRatios(context.Background(), ratios)
+		s.Layout.saveMu.Lock()
+		defer s.Layout.saveMu.Unlock()
+		if generation != s.Layout.saveGeneration || s.Ctx.Lifetime().Err() != nil {
+			return
+		}
+		if err := s.Ctx.SaveLayoutRatios(s.Ctx.Lifetime(), ratios); err != nil {
+			s.Post(func() {
+				if s.Ctx.Lifetime().Err() == nil {
+					s.ShowError(err)
+				}
+			})
+		}
 	})
 	s.Layout.saveTimer = func() { t.Stop() }
 	s.Layout.saveMu.Unlock()
+}
+
+// SavePreference persists a UI preference and makes a storage failure visible.
+func (s *AppState) SavePreference(key string, value any) {
+	s.ShowError(s.Ctx.SavePreference(s.Ctx.Lifetime(), key, value))
 }

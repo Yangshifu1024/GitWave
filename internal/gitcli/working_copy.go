@@ -245,7 +245,7 @@ func (c *GitClient) EnsureClean(ctx context.Context, repoPath string) error {
 
 // ClassifyDirty reports whether the repo has staged, unstaged, or untracked changes.
 func (c *GitClient) ClassifyDirty(ctx context.Context, repoPath string) (staged, unstaged, untracked bool, err error) {
-	res, runErr := c.RunRead(ctx, repoPath, "status", "--porcelain=v2", "--untracked-files=all", "-z")
+	res, runErr := c.RunRead(ctx, repoPath, "status", "--porcelain=v2", "--untracked-files=normal", "-z")
 	if runErr != nil || res.ExitCode != 0 {
 		return false, false, false, ClassifyGitError("status", res, runErr)
 	}

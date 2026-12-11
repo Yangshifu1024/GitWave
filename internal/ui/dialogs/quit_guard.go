@@ -10,6 +10,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
+	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
@@ -33,29 +35,23 @@ func InstallQuitGuard(win *mygo.Window, st *state.AppState) {
 			return true
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		ctx, cancel := context.WithTimeout(st.Ctx.Lifetime(), 500*time.Millisecond)
 		defer cancel()
-		dirtyIDs, err := st.Ctx.GetDirtyRepos(ctx, ws.ID)
-		if err != nil || len(dirtyIDs) == 0 {
-			return true
-		}
-
-		dirtySet := make(map[string]bool, len(dirtyIDs))
-		for _, id := range dirtyIDs {
-			dirtySet[id] = true
-		}
+		changes, _ := st.Ctx.ProbeRepoChanges(ctx, ws.Repos, "", app.ChangesUnknown)
 		var list []state.DirtyRepoInfo
 		for _, r := range ws.Repos {
-			if !dirtySet[r.ID] {
+			if r.Status != domain.RepoStatusActive || changes[r.ID] == app.ChangesClean {
 				continue
 			}
 			name := filepath.Base(r.Path)
 			if r.Nickname != nil && *r.Nickname != "" {
 				name = *r.Nickname
 			}
-			fileCount := 1
-			if wc, wcErr := st.Ctx.GetWorkingCopy(ctx, ws.ID, r.ID); wcErr == nil && len(wc.Files) > 0 {
-				fileCount = len(wc.Files)
+			fileCount := -1
+			if changes[r.ID] == app.ChangesPresent {
+				if wc, wcErr := st.Ctx.GetWorkingCopy(ctx, ws.ID, r.ID); wcErr == nil {
+					fileCount = len(wc.Files)
+				}
 			}
 			list = append(list, state.DirtyRepoInfo{
 				RepoID:    r.ID,
@@ -111,7 +107,11 @@ func QuitGuardDialog(st *state.AppState) {
 			ui.For(st.DirtyOnQuit, func(d state.DirtyRepoInfo) string { return d.RepoID }, func(d state.DirtyRepoInfo) {
 				ui.Row().Style(s.Padding(6, 10), s.Radius(6), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 					ui.Text(d.Name).Style(s.FontSize(12), s.FontWeight(s.Medium))
-					ui.Text(st.Locale.TR("quitGuard.fileCount", i18n.P("count", d.FileCount))).Style(kit.MutedSmall)
+					if d.FileCount < 0 {
+						ui.Text(st.Locale.TR("quitGuard.statusUnknown")).Style(kit.MutedSmall)
+					} else {
+						ui.Text(st.Locale.TR("quitGuard.fileCount", i18n.P("count", d.FileCount))).Style(kit.MutedSmall)
+					}
 				})
 			})
 		})

@@ -10,53 +10,88 @@ import (
 
 // GetWorkingCopy returns the current WorkingCopy snapshot for repoID.
 func (a *AppContext) GetWorkingCopy(ctx context.Context, workspaceID, repoID string) (domain.WorkingCopy, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return domain.WorkingCopy{}, err
 	}
-	return a.Git.Status(ctx, repo.Path, repo.ID)
+	return a.Git.Status(ctx, repoPath, repoID)
 }
 
-// GetDirtyRepos returns IDs of active repositories in workspaceID with uncommitted changes.
+type RepoChanges uint8
+
+const (
+	ChangesUnknown RepoChanges = iota
+	ChangesClean
+	ChangesPresent
+)
+
+// ProbeRepoChanges reuses the active repo's status, including an unknown result on failure.
+// Other repositories only need a cheap yes/no check, not per-file details.
+func (a *AppContext) ProbeRepoChanges(ctx context.Context, repos []domain.RepoRef, activeID string, active RepoChanges) (map[string]RepoChanges, error) {
+	result := make(map[string]RepoChanges, len(repos))
+	var firstErr error
+	for _, r := range repos {
+		if r.Status != domain.RepoStatusActive {
+			continue
+		}
+		if r.ID == activeID {
+			result[r.ID] = active
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			result[r.ID] = ChangesUnknown
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		staged, unstaged, untracked, err := a.Git.ClassifyDirty(ctx, r.Path)
+		switch {
+		case err != nil:
+			result[r.ID] = ChangesUnknown
+			if firstErr == nil {
+				firstErr = err
+			}
+		case staged || unstaged || untracked:
+			result[r.ID] = ChangesPresent
+		default:
+			result[r.ID] = ChangesClean
+		}
+	}
+	return result, firstErr
+}
+
+// GetDirtyRepos returns dirty repository IDs in workspace order.
 func (a *AppContext) GetDirtyRepos(ctx context.Context, workspaceID string) ([]string, error) {
 	ws, err := a.GetWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	var dirty []string
+	changes, err := a.ProbeRepoChanges(ctx, ws.Repos, "", ChangesUnknown)
+	dirty := []string{}
 	for _, r := range ws.Repos {
-		if r.Status != domain.RepoStatusActive {
-			continue
-		}
-		staged, unstaged, untracked, err := a.Git.ClassifyDirty(ctx, r.Path)
-		if err != nil {
-			continue
-		}
-		if staged || unstaged || untracked {
+		if changes[r.ID] == ChangesPresent {
 			dirty = append(dirty, r.ID)
 		}
 	}
-	if dirty == nil {
-		return []string{}, nil
-	}
-	return dirty, nil
+	return dirty, err
 }
 
 // GetLineCounts computes per-file addition/deletion counts within the working copy budget.
 func (a *AppContext) GetLineCounts(ctx context.Context, workspaceID, repoID string, files []domain.FileChange) (map[gitcli.LineCountKey][2]uint32, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.LineCounts(ctx, repo.Path, files)
+	return a.Git.LineCounts(ctx, repoPath, files)
 }
 
 func (a *AppContext) runWithWatcherSuppressed(fn func() error) error {
-	if a.Watcher == nil {
+	if a.watcher == nil {
 		return fn()
 	}
 	var err error
-	a.Watcher.Suppress(func() {
+	a.watcher.Suppress(func() {
 		err = fn()
 	})
 	return err
@@ -64,78 +99,78 @@ func (a *AppContext) runWithWatcherSuppressed(fn func() error) error {
 
 // StageFiles stages the selected repository-relative paths.
 func (a *AppContext) StageFiles(ctx context.Context, workspaceID, repoID string, paths []string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.StagePaths(ctx, repo.Path, paths)
+		return a.Git.StagePaths(ctx, repoPath, paths)
 	})
 }
 
 // UnstageFiles unstages the selected repository-relative paths.
 func (a *AppContext) UnstageFiles(ctx context.Context, workspaceID, repoID string, paths []string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.UnstagePaths(ctx, repo.Path, paths)
+		return a.Git.UnstagePaths(ctx, repoPath, paths)
 	})
 }
 
 // StageAll stages all changes (`git add -A`).
 func (a *AppContext) StageAll(ctx context.Context, workspaceID, repoID string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.StageAll(ctx, repo.Path)
+		return a.Git.StageAll(ctx, repoPath)
 	})
 }
 
 // PreviewPartial builds a partial-staging preview for relPath.
 func (a *AppContext) PreviewPartial(ctx context.Context, workspaceID, repoID, relPath string, staged bool) (*patch.Preview, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return nil, err
 	}
-	return a.Git.PreviewPartial(ctx, repo.Path, relPath, staged)
+	return a.Git.PreviewPartial(ctx, repoPath, relPath, staged)
 }
 
 // ApplyPartial applies selected lines from a partial-staging preview.
 func (a *AppContext) ApplyPartial(ctx context.Context, workspaceID, repoID, relPath string, staged bool, sel patch.Selection) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.ApplyPartial(ctx, repo.Path, relPath, staged, sel)
+		return a.Git.ApplyPartial(ctx, repoPath, relPath, staged, sel)
 	})
 }
 
 // DiscardPartial reverts selected unstaged hunk/lines from a worktree file.
 func (a *AppContext) DiscardPartial(ctx context.Context, workspaceID, repoID, relPath string, sel patch.Selection) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.DiscardPartial(ctx, repo.Path, relPath, sel)
+		return a.Git.DiscardPartial(ctx, repoPath, relPath, sel)
 	})
 }
 
 // Commit creates a new commit from staged changes with message.
 func (a *AppContext) Commit(ctx context.Context, workspaceID, repoID, message string) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
 	var sha string
 	err = a.runWithWatcherSuppressed(func() error {
 		var cErr error
-		sha, cErr = a.Git.Commit(ctx, repo.Path, message)
+		sha, cErr = a.Git.Commit(ctx, repoPath, message)
 		return cErr
 	})
 	return sha, err
@@ -143,14 +178,14 @@ func (a *AppContext) Commit(ctx context.Context, workspaceID, repoID, message st
 
 // CommitAt creates a new commit only if HEAD/branch/index still match expected.
 func (a *AppContext) CommitAt(ctx context.Context, workspaceID, repoID, message string, expected gitcli.CommitTarget) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
 	var sha string
 	err = a.runWithWatcherSuppressed(func() error {
 		var cErr error
-		sha, cErr = a.Git.CommitAt(ctx, repo.Path, message, expected)
+		sha, cErr = a.Git.CommitAt(ctx, repoPath, message, expected)
 		return cErr
 	})
 	return sha, err
@@ -158,14 +193,14 @@ func (a *AppContext) CommitAt(ctx context.Context, workspaceID, repoID, message 
 
 // AmendCommit amends HEAD with message.
 func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, message string) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
 	var sha string
 	err = a.runWithWatcherSuppressed(func() error {
 		var cErr error
-		sha, cErr = a.Git.AmendCommit(ctx, repo.Path, message)
+		sha, cErr = a.Git.AmendCommit(ctx, repoPath, message)
 		return cErr
 	})
 	return sha, err
@@ -173,14 +208,14 @@ func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, messa
 
 // CreateFixupCommit creates a `fixup!` commit targeting targetSHA.
 func (a *AppContext) CreateFixupCommit(ctx context.Context, workspaceID, repoID, targetSHA string) (string, error) {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return "", err
 	}
 	var sha string
 	err = a.runWithWatcherSuppressed(func() error {
 		var cErr error
-		sha, cErr = a.Git.CreateFixupCommit(ctx, repo.Path, targetSHA)
+		sha, cErr = a.Git.CreateFixupCommit(ctx, repoPath, targetSHA)
 		return cErr
 	})
 	return sha, err
@@ -188,22 +223,22 @@ func (a *AppContext) CreateFixupCommit(ctx context.Context, workspaceID, repoID,
 
 // DiscardChanges discards unstaged worktree changes for paths.
 func (a *AppContext) DiscardChanges(ctx context.Context, workspaceID, repoID string, paths []string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.DiscardWorktreeChanges(ctx, repo.Path, paths)
+		return a.Git.DiscardWorktreeChanges(ctx, repoPath, paths)
 	})
 }
 
 // IgnorePath adds pattern to `.gitignore`.
 func (a *AppContext) IgnorePath(ctx context.Context, workspaceID, repoID, pattern string) error {
-	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	repoPath, err := a.Workspaces.RepoPath(ctx, workspaceID, repoID)
 	if err != nil {
 		return err
 	}
 	return a.runWithWatcherSuppressed(func() error {
-		return a.Git.IgnorePath(ctx, repo.Path, pattern)
+		return a.Git.IgnorePath(ctx, repoPath, pattern)
 	})
 }

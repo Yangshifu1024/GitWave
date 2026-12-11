@@ -88,7 +88,7 @@ func (a *AppContext) DeleteWorkspace(ctx context.Context, id string) error {
 // SetActiveRepo sets the active repository ID on a Workspace.
 func (a *AppContext) SetActiveRepo(ctx context.Context, workspaceID string, repoID *string) error {
 	if repoID != nil && *repoID != "" {
-		if _, _, err := a.resolveRepo(ctx, workspaceID, *repoID); err != nil {
+		if _, err := a.Workspaces.RepoPath(ctx, workspaceID, *repoID); err != nil {
 			return err
 		}
 	}

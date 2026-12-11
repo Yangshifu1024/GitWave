@@ -124,16 +124,16 @@ func ApplyAppMenu(st *state.AppState) {
 				},
 				{
 					Label:    t("menu.repository.openFolder"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-							_ = st.Ctx.ExtTools.OpenInFileManager(repo.Path)
+						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.HasExternalTools() {
+							_ = st.Ctx.OpenInFileManager(repo.Path)
 						}
 					},
 				},
 				{
 					Label:    t("menu.repository.openTerminal"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 						st.Post(func() {
 							if repo := st.ActiveRepo(); repo != nil {
@@ -144,7 +144,7 @@ func ApplyAppMenu(st *state.AppState) {
 				},
 				{
 					Label:    t("menu.repository.openEditor"),
-					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
+					Disabled: !hasRepo || st.Ctx == nil || !st.Ctx.HasExternalTools(),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 						st.Post(func() {
 							if repo := st.ActiveRepo(); repo != nil {

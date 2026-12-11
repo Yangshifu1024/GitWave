@@ -27,6 +27,7 @@ type WorkspaceRepository interface {
 	AddRepo(ctx context.Context, repo domain.RepoRef) error
 	RemoveRepo(ctx context.Context, workspaceID, repoID string) error
 	ListRepos(ctx context.Context, workspaceID string) ([]domain.RepoRef, error)
+	RepoPath(ctx context.Context, workspaceID, repoID string) (string, error)
 	MarkRepoMissing(ctx context.Context, workspaceID, repoID string) error
 	RelinkRepo(ctx context.Context, workspaceID, repoID, newPath string) error
 	UpdateRepoNickname(ctx context.Context, workspaceID, repoID string, nickname *string) error
@@ -336,6 +337,24 @@ func (r *SQLiteWorkspaceRepo) RemoveRepo(ctx context.Context, workspaceID, repoI
 		return mapSQLiteErr(err)
 	}
 	return nil
+}
+
+// RepoPath resolves the current path in one indexed query. A LEFT JOIN distinguishes
+// a missing workspace from a missing or foreign repository without loading settings.
+func (r *SQLiteWorkspaceRepo) RepoPath(ctx context.Context, workspaceID, repoID string) (string, error) {
+	var path sql.NullString
+	err := r.db.QueryRowContext(ctx, `SELECT r.path FROM workspaces w LEFT JOIN repos r
+		ON r.workspace_id = w.id AND r.id = ? WHERE w.id = ?`, repoID, workspaceID).Scan(&path)
+	if err == sql.ErrNoRows {
+		return "", domain.NewProtocolErrorWith(errcodes.UsecaseWorkspaceNotFound, fmt.Sprintf("workspace not found: %s", workspaceID), domain.ErrorParam{Key: "id", Value: workspaceID})
+	}
+	if err != nil {
+		return "", mapSQLiteErr(err)
+	}
+	if !path.Valid {
+		return "", domain.NewProtocolErrorWith(errcodes.UsecaseRepoNotFound, fmt.Sprintf("repo not found: %s", repoID), domain.ErrorParam{Key: "repo_id", Value: repoID})
+	}
+	return path.String, nil
 }
 
 func (r *SQLiteWorkspaceRepo) ListRepos(ctx context.Context, workspaceID string) ([]domain.RepoRef, error) {

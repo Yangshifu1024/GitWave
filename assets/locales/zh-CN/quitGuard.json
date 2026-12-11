@@ -2,7 +2,8 @@
   "quitGuard": {
     "busy": "当前 Git 操作结束后即可退出。",
     "title": "存在未提交的改动",
-    "description": "当前工作区中以下仓库存在未提交的改动：",
+    "description": "以下仓库有未提交的变更，或暂时无法检查。",
+    "statusUnknown": "状态未知",
     "fileCount": "{{count}} 个未提交文件",
     "cancel": "取消",
     "confirm": "仍要退出"
