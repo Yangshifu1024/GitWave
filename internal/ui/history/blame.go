@@ -23,6 +23,7 @@ func BlamePanel(st *state.AppState, rs *state.RepoUIState) {
 			s.BorderWidth(0, 0, 1, 0),
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
+			ui.Button(st.Locale.TR("commits.inspect.fileHistory")).OnClick(func() { rs.OpenFileHistory(rs.BlamePath.Peek()) })
 			ui.Button(st.Locale.TR("diff.preview.back")).OnClick(func() {
 				rs.DetailMode.Set(state.DetailDiff)
 			})

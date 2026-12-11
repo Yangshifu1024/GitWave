@@ -212,6 +212,7 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 			st.LoadWorkdirFileDiff(ws.ID, rs.RepoID, f.Path, f.Staged, false)
 		}
 	}).ContextMenu(func(m *ui.Menu) {
+		m.Item(st.Locale.T("commits.inspect.fileHistory")).OnClick(func() { rs.OpenFileHistory(f.Path) })
 		ws := st.ActiveWorkspace.Peek()
 		if ws == nil || st.Ctx == nil {
 			return

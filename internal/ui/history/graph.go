@@ -334,6 +334,9 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 			matchedMap := rs.HistorySearchMatched.Get()
 			dimmed := len(matchedMap) > 0 && !matchedMap[c.SHA]
 			selected := rs.SelectedCommit.Get() == c.SHA
+			if view := rs.Inspection.Get(); view != nil && view.FilePath == "" {
+				selected = view.Base == c.SHA || view.Target == c.SHA
+			}
 			attr := s.Attr{}
 			if selected {
 				attr = s.Background(s.Palette.Selection)
@@ -440,6 +443,19 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 	}).OnClick(func() {
 		if ws := st.ActiveWorkspace.Peek(); ws != nil {
+			if ui.Current().Modifiers()&(ui.Cmd|ui.Ctrl) != 0 {
+				first := rs.SelectedCommit.Peek()
+				for i, other := range rs.Commits.Peek() {
+					if other.SHA == first && first != c.SHA {
+						if i < it.Index {
+							rs.OpenComparison(c.SHA, first, false)
+						} else {
+							rs.OpenComparison(first, c.SHA, false)
+						}
+						return
+					}
+				}
+			}
 			rs.DetailMode.Set(state.DetailDiff)
 			st.SelectCommit(ws.ID, rs.RepoID, c.SHA)
 		}

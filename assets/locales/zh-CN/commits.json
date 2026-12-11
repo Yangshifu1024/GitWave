@@ -1,5 +1,21 @@
 {
   "commits": {
+    "inspect": {
+      "emptyHistory": "此路径没有提交记录",
+      "compare": "比较",
+      "compareCurrent": "与当前分支比较",
+      "fileHistory": "文件历史",
+      "base": "基准 ref 或 SHA",
+      "target": "目标 ref 或 SHA",
+      "swap": "交换基准与目标",
+      "threeDot": "使用合并基准（...）",
+      "stats": "{{n}} 个文件，+{{add}} −{{del}}",
+      "limit": "已达到预览上限",
+      "noText": "没有可显示的文本变更",
+      "older": "更早的历史可能在旧路径 {{path}}",
+      "byAuthor": "按作者",
+      "byPath": "按路径"
+    },
     "action": {
       "cancel": "取消",
       "create": "创建",

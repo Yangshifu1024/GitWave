@@ -429,7 +429,7 @@ func (s *AppState) LoadHistoryInitial(workspaceID, repoID string) {
 		}
 		rs.HistoryCursor.Set(cursor)
 		rs.HistoryHasMore.Set(page.HasMore)
-		if sel := rs.SelectedCommit.Peek(); sel == "" && len(page.Commits) > 0 {
+		if rs.SelectedCommit.Peek() == "" && rs.Inspection.Peek() == nil && len(page.Commits) > 0 {
 			s.SelectCommit(workspaceID, repoID, page.Commits[0].SHA)
 		}
 	})
@@ -473,7 +473,11 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 		return
 	}
 	rs := s.RepoState(repoID)
-	if query == "" && author == "" {
+	path := rs.SearchPath.Peek()
+	if author == "" {
+		author = rs.SearchAuthor.Peek()
+	}
+	if query == "" && author == "" && path == "" {
 		rs.HistorySearchResults.Set(nil)
 		rs.HistorySearchMatched.Set(nil)
 		rs.HistorySearchScanned.Set(0)
@@ -495,6 +499,7 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 			Cursor: cursor,
 			Query:  query,
 			Author: author,
+			Path:   path,
 		})
 	}, func(page domain.CommitPage, err error) {
 		rs.HistorySearchRunning.Set(false)
@@ -606,6 +611,7 @@ func (s *AppState) SelectCommit(workspaceID, repoID, commitSHA string) {
 		return
 	}
 	rs := s.RepoState(repoID)
+	rs.Inspection.Set(nil)
 	rs.SelectedCommit.Set(commitSHA)
 	RunTask(s, "commit:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
 		return s.Ctx.GetCommitDetails(ctx, workspaceID, repoID, commitSHA)

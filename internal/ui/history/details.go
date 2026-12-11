@@ -559,6 +559,9 @@ func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *doma
 							rs.SelectedCommitFile.Set(f.Path)
 							rs.DetailMode.Set(state.DetailDiff)
 						})
+						row.ContextMenu(func(m *ui.Menu) {
+							m.Item(st.Locale.T("commits.inspect.fileHistory")).OnClick(func() { rs.OpenFileHistory(f.Path) })
+						})
 						if f.OldPath != nil && *f.OldPath != "" {
 							row.Tooltip(fmt.Sprintf("%s → %s", *f.OldPath, f.Path))
 						} else {

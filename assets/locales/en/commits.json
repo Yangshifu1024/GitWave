@@ -1,5 +1,21 @@
 {
   "commits": {
+    "inspect": {
+      "emptyHistory": "No commits for this path",
+      "compare": "Compare",
+      "compareCurrent": "Compare with current branch",
+      "fileHistory": "File history",
+      "base": "Base ref or SHA",
+      "target": "Target ref or SHA",
+      "swap": "Swap base and target",
+      "threeDot": "Use merge base (...)",
+      "stats": "{{n}} files, +{{add}} −{{del}}",
+      "limit": "Preview limit reached",
+      "noText": "No text changes to display",
+      "older": "Earlier history may be at {{path}}",
+      "byAuthor": "By author",
+      "byPath": "By path"
+    },
     "action": {
       "cancel": "Cancel",
       "create": "Create",
