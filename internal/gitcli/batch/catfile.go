@@ -175,7 +175,7 @@ func (p *CatFilePool) Check(ctx context.Context, repoPath, spec string) (BlobHea
 }
 
 // Read reads an object's bytes via persistent `git cat-file --batch`, respecting maxBytes if > 0.
-func (p *CatFilePool) Read(ctx context.Context, repoPath, spec string, maxBytes int64) ([]byte, BlobHeader, error) {
+func (p *CatFilePool) Read(ctx context.Context, repoPath, spec string, maxBytes int64) ([]byte, BlobHeader, error) { //nolint:contextcheck // Preserve the nil-context fallback; supplied contexts govern waiting and reads.
 	if err := validateSpec(spec); err != nil {
 		return nil, BlobHeader{}, err
 	}
@@ -252,9 +252,9 @@ func validateSpec(spec string) error {
 	return nil
 }
 
-func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, maxBytes int64) ([]byte, BlobHeader, error) {
+func (c *catFileProc) query(ctx context.Context, spec string, readBody bool, maxBytes int64) ([]byte, BlobHeader, error) { //nolint:contextcheck // Preserve the nil-context fallback; supplied contexts govern waiting and reads.
 	if ctx == nil {
-		ctx = context.Background() //nolint:contextcheck // The public API accepts nil as a background context; non-nil callers retain cancellation.
+		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, BlobHeader{}, err
