@@ -13,6 +13,7 @@ GitWave is a native desktop Git client built with Go (`CGO_ENABLED=0`) and [MyGo
 - **Workspaces** — organize repositories, switch between them from the sidebar, and keep selections and drafts scoped to each repository.
 - **History and changes** — search commits, inspect diffs and blame, stage or discard individual hunks and lines, and resolve merge conflicts.
 - **Git operations** — manage branches, tags, stashes, worktrees, and submodules; fetch, pull, push, and interactively rebase from the workbench.
+- **Undo and redo** — use Edit → Undo last Git operation to review and restore a local branch after a commit, reset, rewrite or branch deletion. The last 50 operations are saved locally.
 - **AI assistance** — draft commit messages and PR descriptions, explain diffs/commits/conflicts, and preview scrubbed prompts before sending them to your configured provider.
 - **Appearance** — Default, Glass, and Liquid Glass materials with native vibrancy on macOS and Windows.
 

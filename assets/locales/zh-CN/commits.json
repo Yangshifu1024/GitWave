@@ -43,7 +43,7 @@
     },
     "reset": {
       "confirmTitle": "将“{{name}}”重置到 {{oid}}？",
-      "confirmDescription": "硬重置：分支指针会移动，未提交的更改会被丢弃。无法自动撤销——reflog 仍会保留记录。",
+      "confirmDescription": "硬重置将移动分支并丢弃本地修改。可通过“撤销上次 Git 操作”恢复分支位置，未提交的修改无法恢复。",
       "confirm": "重置并丢弃更改",
       "done": "分支已重置到 {{oid}}",
       "softOption": "Soft — 仅移动 HEAD（保留暂存区和工作树改动）",

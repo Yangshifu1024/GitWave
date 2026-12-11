@@ -34,11 +34,14 @@ type AppContext struct {
 	Sysmon     *sysmon.Sampler
 	Logger     *slog.Logger
 
-	logCloser   io.Closer
-	stateDir    string
-	aiPreviews  *PreviewStore
-	syncCancels *SyncCancelRegistry
-	closeOnce   sync.Once
+	undoLocks      *gitcli.RepoLocker
+	undoObserverMu sync.RWMutex
+	undoObserver   func(string, RefChange)
+	logCloser      io.Closer
+	stateDir       string
+	aiPreviews     *PreviewStore
+	syncCancels    *SyncCancelRegistry
+	closeOnce      sync.Once
 }
 
 // Options configures AppContext construction.
@@ -106,6 +109,7 @@ func NewAppContext(opts Options) (*AppContext, error) {
 	}
 
 	ctx := &AppContext{
+		undoLocks:   gitcli.NewRepoLocker(),
 		Workspaces:  opts.Workspaces,
 		Settings:    opts.Settings,
 		Git:         gitCli,

@@ -43,7 +43,7 @@
     },
     "reset": {
       "confirmTitle": "Reset \"{{name}}\" to {{oid}}?",
-      "confirmDescription": "Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.",
+      "confirmDescription": "Hard reset moves the branch and discards local changes. Undo last Git operation can restore the branch position. Uncommitted changes cannot be recovered.",
       "confirm": "Reset — discard changes",
       "done": "Branch reset to {{oid}}",
       "softOption": "Soft — move HEAD only (keep staged & working tree changes)",

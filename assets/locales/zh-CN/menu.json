@@ -1,5 +1,13 @@
 {
   "menu": {
+    "undo": {
+      "action": "撤销上次 Git 操作",
+      "redo": "重做 Git 操作",
+      "recorded": "已完成 {{operation}}",
+      "move": "{{operation}}：将 {{ref}} 从 {{from}} 移到 {{to}}。",
+      "published": "该提交已存在于远端跟踪分支。发布此变更可能需要强推。",
+      "absent": "（不存在）"
+    },
     "menus": {
       "file": "文件",
       "workspace": "工作区",
