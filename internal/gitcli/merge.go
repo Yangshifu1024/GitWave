@@ -118,6 +118,9 @@ func (c *GitClient) MergeBranch(ctx context.Context, repoPath, branch string, no
 		return MergeResult{}, ClassifyGitError("merge", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "merge", res); err != nil {
+			return MergeResult{}, err
+		}
 		if c.IsMergeInProgress(ctx, repoPath) {
 			files, listErr := c.ListConflicts(ctx, repoPath)
 			if listErr != nil {

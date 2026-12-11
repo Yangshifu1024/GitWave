@@ -1,5 +1,14 @@
 {
   "commits": {
+    "signature": {
+      "verified": "Verified",
+      "unverified": "Unverified",
+      "invalid": "Invalid signature",
+      "title": "Commit signing",
+      "willSign": "Will be signed with {{format}}",
+      "enabled": "Enabled ({{format}})",
+      "disabled": "Disabled. See git help git-config for commit.gpgSign and user.signingKey."
+    },
     "action": {
       "cancel": "Cancel",
       "create": "Create",

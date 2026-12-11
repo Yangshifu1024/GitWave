@@ -5,6 +5,7 @@
       "history_cursor_expired": "历史已变更或分页缓存已过期，请重新加载历史后继续。",
       "binary_missing": "未在 PATH 中找到 Git 可执行文件。请安装 Git {{required}} 或更高版本后重试。",
       "version_unsupported": "当前安装的 Git 版本（{{found}}）低于最低要求（{{required}}），请升级 Git。",
+      "signing_failed": "签名失败，未创建提交。{{reason}}",
       "index_locked": "另一个 Git 进程正在占用 .git/index.lock，请等待其完成或清理残留锁文件。",
       "raw": "Git 错误：{{detail}}",
       "error": "Git 操作失败：{{error}}",

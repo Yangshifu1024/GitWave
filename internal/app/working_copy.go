@@ -207,3 +207,12 @@ func (a *AppContext) IgnorePath(ctx context.Context, workspaceID, repoID, patter
 		return a.Git.IgnorePath(ctx, repo.Path, pattern)
 	})
 }
+
+// GetSigningConfig reads effective repository settings without loading key material.
+func (a *AppContext) GetSigningConfig(ctx context.Context, workspaceID, repoID string) (gitcli.SigningConfig, error) {
+	_, r, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return gitcli.SigningConfig{}, err
+	}
+	return a.Git.SigningConfig(ctx, r.Path)
+}

@@ -60,6 +60,9 @@ func ReplaceCommitPrefix(msg, kind string) string {
 // Composer renders the full-width bottom Commit Composer as a unified input card:
 // borderless multiline commit editor above a compact integrated action bar.
 func Composer(st *state.AppState, rs *state.RepoUIState) {
+	if ws := st.ActiveWorkspace.Peek(); ws != nil {
+		st.LoadSigningConfig(ws.ID, rs.RepoID)
+	}
 	commitType := ui.NewSignal("Type")
 	aiGenerating := ui.NewSignal(false)
 
@@ -313,6 +316,12 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 						})
 				})
 
+				ui.Dynamic(func() {
+					if cfg := rs.SigningConfig.Get(); cfg != nil && cfg.Enabled {
+						label := st.Locale.R("commits.signature.willSign", i18n.P("format", cfg.Format))
+						ui.Icon(icons.Lock).Label(label).Tooltip(label).Style(s.Width(15), s.Height(15))
+					}
+				})
 				ui.PrimaryButton(func() string {
 					if rs.CommitAmend.Get() {
 						return st.Locale.R("changes.messageBox.amendCommit")

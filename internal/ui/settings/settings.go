@@ -37,9 +37,33 @@ func renderGeneralSection(st *state.AppState, sig *settingsSignals, toast func(s
 			offline = r.SettingsOverride.AIOffline
 		}
 		repoOfflineSig.Set(offline)
+		if ws := st.ActiveWorkspace.Peek(); ws != nil {
+			st.LoadSigningConfig(ws.ID, st.ActiveRepoID.Peek())
+		}
 	})
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		ui.Dynamic(func() {
+			r := st.ActiveRepoReactive()
+			if r == nil {
+				return
+			}
+			cfg := st.RepoState(r.ID).SigningConfig.Get()
+			if cfg == nil {
+				return
+			}
+			ui.Column().Style(settingsCardStyle).Children(func() {
+				ui.Text(st.Locale.TR("commits.signature.title")).Style(cardTitleStyle(st))
+				if !cfg.Enabled {
+					ui.Text(st.Locale.TR("commits.signature.disabled")).Style(hintStyle(st))
+					return
+				}
+				ui.Text(st.Locale.TR("commits.signature.enabled", i18n.P("format", cfg.Format))).Style(bodyStyle(st))
+				if cfg.Key != "" {
+					ui.Text(cfg.Key).Style(hintStyle(st))
+				}
+			})
+		})
 		// Languages card
 		ui.Column().Style(settingsCardStyle).Children(func() {
 			ui.Text(st.Locale.TR("settings.general.languages")).Style(cardTitleStyle(st))

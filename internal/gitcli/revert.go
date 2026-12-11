@@ -29,11 +29,19 @@ func (c *GitClient) RevertCommit(ctx context.Context, repoPath, oid string) erro
 		)
 	}
 
-	res, err := c.RunWrite(ctx, repoPath, "revert", "--no-edit", oid)
+	if len(fields) == 0 {
+		return domain.NewProtocolErrorWith(errcodes.GitCommitNotFound, "commit not found", domain.ErrorParam{Key: "oid", Value: oid})
+	}
+	// A one-commit range keeps the sequencer's abort point even when Git
+	// cannot write a signed revert and does not create REVERT_HEAD.
+	res, err := c.RunWrite(ctx, repoPath, "revert", "--no-edit", fields[0]+"^!")
 	if err != nil {
 		return ClassifyGitError("revert", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "revert", res); err != nil {
+			return err
+		}
 		if c.hasGitDirMarker(ctx, repoPath, "REVERT_HEAD") {
 			conflicts, _ := c.ListConflicts(ctx, repoPath)
 			var paths []string
@@ -58,6 +66,9 @@ func (c *GitClient) CherryPickCommit(ctx context.Context, repoPath, oid string) 
 		return ClassifyGitError("cherry-pick", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "cherry-pick", res); err != nil {
+			return err
+		}
 		if c.hasGitDirMarker(ctx, repoPath, "CHERRY_PICK_HEAD") {
 			conflicts, _ := c.ListConflicts(ctx, repoPath)
 			var paths []string

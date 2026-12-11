@@ -66,6 +66,7 @@ const (
 	// Working copy
 
 	GitCommitMessageEmpty   = "git.commit_message_empty"
+	GitSigningFailed        = "git.signing_failed"
 	GitCommitTargetChanged  = "git.commit_target_changed"
 	GitNothingToCommit      = "git.nothing_to_commit"
 	GitFixupMergeCommit     = "git.fixup_merge_commit"

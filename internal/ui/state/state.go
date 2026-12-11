@@ -150,6 +150,7 @@ type RepoUIState struct {
 	InlineExplanation  *ui.Signal[string]
 	InlineExplainLine  *ui.Signal[int]
 
+	SigningConfig     *ui.Signal[*gitcli.SigningConfig]
 	CommitMessage     *ui.Signal[string]
 	CommitDraftBackup *ui.Signal[string]
 	AmendTargetSHA    *ui.Signal[string]
@@ -278,6 +279,7 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		SelectedLineSide:      ui.NewSignal(0),
 		InlineExplanation:     ui.NewSignal(""),
 		InlineExplainLine:     ui.NewSignal(0),
+		SigningConfig:         ui.NewSignal[*gitcli.SigningConfig](nil),
 		CommitMessage:         ui.NewSignal(""),
 		CommitDraftBackup:     ui.NewSignal(""),
 		AmendTargetSHA:        ui.NewSignal(""),
