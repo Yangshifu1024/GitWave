@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,9 +79,17 @@ func boundedChanges(changes []RefChange, change RefChange) []RefChange {
 }
 
 // recordMutation snapshots the named branch, including the original branch of a paused rebase.
-func (a *AppContext) recordMutation(ctx context.Context, path, op, ref string, checkout bool, fn func() error) error {
+func (a *AppContext) recordMutation(ctx context.Context, path, op, ref string, checkout bool, fn func(context.Context) error) error {
+	releaseUndo, err := a.beginUndoMutation()
+	if err != nil {
+		return err
+	}
+	defer releaseUndo()
+	ctx = gitcli.WithUndoAction(ctx, op)
+	run := func() error { return a.runWithWatcherSuppressed(func() error { return fn(ctx) }) }
+
 	if a.Settings == nil {
-		return a.runWithWatcherSuppressed(fn)
+		return run()
 	}
 	key, err := a.journalKey(ctx, path)
 	if err != nil {
@@ -111,13 +120,13 @@ func (a *AppContext) recordMutation(ctx context.Context, path, op, ref string, c
 			}
 		}
 		if !strings.HasPrefix(ref, "refs/heads/") {
-			return a.runWithWatcherSuppressed(fn)
+			return run()
 		}
 		before, err := a.Git.LocalBranchOID(ctx, path, ref)
 		if err != nil {
 			return err
 		}
-		if err = a.runWithWatcherSuppressed(fn); err != nil {
+		if err = run(); err != nil {
 			return err
 		}
 		finish := context.WithoutCancel(ctx)
@@ -126,6 +135,14 @@ func (a *AppContext) recordMutation(ctx context.Context, path, op, ref string, c
 			return fmt.Errorf("%s completed, could not read undo target: %w", op, err)
 		}
 		if before == after {
+			return nil
+		}
+		single, err := a.Git.SingleRefMove(finish, path, ref, before, after)
+		if err != nil {
+			return fmt.Errorf("%s completed, could not verify its undo record: %w", op, err)
+		}
+		if !single {
+			a.Logger.Warn("Undo record omitted because the ref update could not be attributed to this operation", "operation", op)
 			return nil
 		}
 		change := RefChange{Operation: op, Ref: ref, Before: before, After: after, At: time.Now().UTC(), Checkout: checkout && before != "" && after != "", BranchOnly: branchOnly}
@@ -201,6 +218,12 @@ func (a *AppContext) PreviewUndo(ctx context.Context, workspaceID, repoID string
 }
 
 func (a *AppContext) ApplyUndo(ctx context.Context, workspaceID, repoID string, preview UndoPreview) error {
+	releaseUndo, err := a.beginUndoMutation()
+	if err != nil {
+		return err
+	}
+	defer releaseUndo()
+
 	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
 	if err != nil {
 		return err

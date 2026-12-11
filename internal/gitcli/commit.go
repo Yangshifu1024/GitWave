@@ -107,7 +107,7 @@ func (c *GitClient) commitInner(ctx context.Context, repoPath, message string, e
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // AmendCommit amends the current HEAD commit with message and returns the new HEAD SHA.
@@ -137,7 +137,7 @@ func (c *GitClient) AmendCommit(ctx context.Context, repoPath, message string) (
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("amend", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // FixupCommitMessage formats the subject line matching `git commit --fixup=<sha>`.
@@ -199,7 +199,7 @@ func (c *GitClient) CreateFixupCommit(ctx context.Context, repoPath, targetSHA s
 	if err != nil || res.ExitCode != 0 {
 		return "", ClassifyGitError("commit", res, err)
 	}
-	return c.headSHA(ctx, repoPath)
+	return c.headSHA(context.WithoutCancel(ctx), repoPath)
 }
 
 // Reset moves the checked-out branch to oid using mode ("soft", "mixed", or "hard").

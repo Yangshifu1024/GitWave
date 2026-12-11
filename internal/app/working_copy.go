@@ -133,7 +133,7 @@ func (a *AppContext) Commit(ctx context.Context, workspaceID, repoID, message st
 		return "", err
 	}
 	var sha string
-	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func() error {
+	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func(ctx context.Context) error {
 		var cErr error
 		sha, cErr = a.Git.Commit(ctx, repo.Path, message)
 		return cErr
@@ -148,7 +148,7 @@ func (a *AppContext) CommitAt(ctx context.Context, workspaceID, repoID, message 
 		return "", err
 	}
 	var sha string
-	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func() error {
+	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func(ctx context.Context) error {
 		var cErr error
 		sha, cErr = a.Git.CommitAt(ctx, repo.Path, message, expected)
 		return cErr
@@ -163,7 +163,7 @@ func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, messa
 		return "", err
 	}
 	var sha string
-	err = a.recordMutation(ctx, repo.Path, "amend", "", false, func() error {
+	err = a.recordMutation(ctx, repo.Path, "amend", "", false, func(ctx context.Context) error {
 		var cErr error
 		sha, cErr = a.Git.AmendCommit(ctx, repo.Path, message)
 		return cErr
@@ -178,7 +178,7 @@ func (a *AppContext) CreateFixupCommit(ctx context.Context, workspaceID, repoID,
 		return "", err
 	}
 	var sha string
-	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func() error {
+	err = a.recordMutation(ctx, repo.Path, "commit", "", false, func(ctx context.Context) error {
 		var cErr error
 		sha, cErr = a.Git.CreateFixupCommit(ctx, repo.Path, targetSHA)
 		return cErr
