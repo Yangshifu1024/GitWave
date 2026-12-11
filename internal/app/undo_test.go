@@ -72,7 +72,17 @@ func TestUndoRecordedOperations(t *testing.T) {
 				write("new")
 				_, e = a.Commit(ctx, ws.ID, repo.ID, "new")
 			case "amend":
-				_, e = a.AmendCommit(ctx, ws.ID, repo.ID, "updated")
+				// Use the same guarded entry point as the composer. A rejected amend
+				// must not create an undo record for a ref the user never reviewed.
+				stale := gitcli.AmendTarget{Branch: "main", SHA: side}
+				if _, err := a.AmendCommitAt(ctx, ws.ID, repo.ID, "wrong target", stale); err == nil {
+					t.Fatal("accepted a stale amend")
+				}
+				if _, err := a.PreviewUndo(ctx, ws.ID, repo.ID, false); err == nil {
+					t.Fatal("failed amend created an undo record")
+				}
+				current := gitcli.AmendTarget{Branch: "main", SHA: before}
+				_, e = a.AmendCommitAt(ctx, ws.ID, repo.ID, "updated", current)
 			case "reset soft", "reset mixed", "reset hard":
 				e = a.ResetCommit(ctx, ws.ID, repo.ID, read("HEAD^"), strings.TrimPrefix(op, "reset "))
 			case "rebase":
