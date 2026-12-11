@@ -103,7 +103,7 @@ func (w *RepoWatcher) WatchWithGeneration(repoPath string, onChange func()) (uin
 	matcher := loadIgnoreMatcher(repoPath)
 	targets, worktreeDirs := collectWatchDirs(repoPath, matcher)
 	for _, target := range append([]string{repoPath}, targets...) {
-		if err := fw.Add(target); err != nil {
+		if err := addWatchTarget(fw, repoPath, target); err != nil {
 			if _, optional := worktreeDirs[target]; optional {
 				delete(worktreeDirs, target)
 				continue
@@ -482,11 +482,31 @@ func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[st
 	return dirs, worktreeDirs
 }
 
+func addWatchTarget(fw fsWatch, repoPath, target string) error {
+	if tree, ok := fw.(treeWatch); ok {
+		if target == repoPath {
+			return tree.AddTree(repoPath)
+		}
+		rel, err := filepath.Rel(repoPath, target)
+		if err == nil && filepath.IsLocal(rel) {
+			return nil
+		}
+	}
+	// A linked worktree's Git directory may be outside the watched root.
+	return fw.Add(target)
+}
+
 func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]struct{}, invalidated map[string]bool) {
+	if _, ok := fw.(treeWatch); ok {
+		clear(watched)
+		for _, dir := range matcher.dirs {
+			watched[dir] = struct{}{}
+		}
+		return
+	}
 	wanted := make(map[string]struct{}, len(matcher.dirs))
 	for _, dir := range matcher.dirs {
 		wanted[dir] = struct{}{}
-
 	}
 	for existing := range watched {
 		_, keep := wanted[existing]
@@ -525,6 +545,13 @@ func shouldIgnoreByMatcher(repoPath, absPath string, matcher *ignoreMatcher) boo
 	slashed := filepath.ToSlash(rel)
 	if slashed == "." || strings.HasPrefix(slashed, "../") || slashed == ".." {
 		return false
+	}
+	// A native recursive watch also receives events for subtrees we pruned.
+	parts := strings.Split(slashed, "/")
+	for _, seg := range parts[:len(parts)-1] {
+		if seg != ".git" && isNoisyDirName(seg) {
+			return true
+		}
 	}
 	if matcher.Match(slashed, false) {
 		return true

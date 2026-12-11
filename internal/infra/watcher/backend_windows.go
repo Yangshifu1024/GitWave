@@ -22,15 +22,16 @@ const winNotifyFilter = windows.FILE_NOTIFY_CHANGE_FILE_NAME |
 	windows.FILE_NOTIFY_CHANGE_SIZE |
 	windows.FILE_NOTIFY_CHANGE_LAST_WRITE
 
-// winDir owns one non-recursive read and its handles.
+// winDir owns one directory read and its handles.
 type winDir struct {
-	h       windows.Handle
-	event   windows.Handle
-	dir     string
-	ov      windows.Overlapped
-	buf     []byte
-	removed bool
-	done    chan struct{}
+	h         windows.Handle
+	event     windows.Handle
+	dir       string
+	ov        windows.Overlapped
+	buf       []byte
+	recursive bool
+	removed   bool
+	done      chan struct{}
 }
 
 // winWatch shares one lock between submission and cancellation. Only the
@@ -80,7 +81,11 @@ func (w *winWatch) findDirLocked(name string) *winDir {
 	return nil
 }
 
-func (w *winWatch) Add(name string) error {
+func (w *winWatch) Add(name string) error { return w.add(name, false) }
+
+func (w *winWatch) AddTree(name string) error { return w.add(name, true) }
+
+func (w *winWatch) add(name string, recursive bool) error {
 	name = filepath.Clean(name)
 	w.mu.Lock()
 	if w.closed {
@@ -125,9 +130,9 @@ func (w *winWatch) Add(name string) error {
 	dir := &winDir{
 		h:     h,
 		event: event,
-		dir:   name,
-		buf:   make([]byte, 64*1024),
-		done:  make(chan struct{}),
+		dir:   name, recursive: recursive,
+		buf:  make([]byte, 64*1024),
+		done: make(chan struct{}),
 	}
 	w.mu.Lock()
 	if w.closed || w.findDirLocked(name) != nil {
@@ -245,7 +250,7 @@ func (w *winWatch) readChanges(dir *winDir) (uint32, error) {
 	}
 	w.readCalls++
 	var n uint32
-	err := windows.ReadDirectoryChanges(dir.h, &dir.buf[0], uint32(len(dir.buf)), false, winNotifyFilter, &n, &dir.ov, 0)
+	err := windows.ReadDirectoryChanges(dir.h, &dir.buf[0], uint32(len(dir.buf)), dir.recursive, winNotifyFilter, &n, &dir.ov, 0)
 	w.mu.Unlock()
 
 	// OVERLAPPED and the buffer remain owned by the kernel until completion,
