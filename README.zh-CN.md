@@ -17,6 +17,10 @@ GitWave 是一款使用纯 Go（`CGO_ENABLED=0`）与 [MyGo](https://github.com/
 - **AI 辅助** — 起草提交消息和 PR 描述、解释差异/提交/冲突，并在向已配置的提供商发送前预览与脱敏提示词。
 - **外观** — 默认（Default）、毛玻璃（Glass）与液态玻璃（Liquid Glass）三种材质，支持 macOS 与 Windows 原生窗口通透效果。
 
+## 提交签名
+
+GitWave 使用当前仓库生效的 Git 配置。使用 OpenPGP 时，设置 `commit.gpgsign=true`，并将 `user.signingkey` 设为签名密钥。使用 SSH 签名需要 Git 2.34 或更高版本，将 `gpg.format` 设为 `ssh`，并将 `user.signingkey` 设为签名密钥路径或由本地 agent 提供的公钥。配置 `gpg.ssh.allowedSignersFile` 可验证受信任的 SSH 签名者。需要口令时通过本地 agent 或图形 pinentry 解锁。在通用设置查看生效配置，在历史记录中打开已签名提交可查看验证结果。
+
 ## 开发
 
 安装 Go 1.27+、Git >= 2.32.0、GNU Make 与 Python 3。全仓采用纯 Go（`CGO_ENABLED=0`）构建，使用 `modernc.org/sqlite` 与原生 Git CLI，无需 C 编译器或 `libgit2` 头文件。

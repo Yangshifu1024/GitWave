@@ -724,3 +724,20 @@ func (s *AppState) ReadWorktreeOrBlob(ctx context.Context, workspaceID, repoID, 
 func (s *AppState) FormatUnixTimestamp(unixSec int64) string {
 	return time.Unix(unixSec, 0).Local().Format("2006-01-02 15:04")
 }
+
+func (s *AppState) LoadSigningConfig(workspaceID, repoID string) {
+	if s.Ctx == nil || workspaceID == "" || repoID == "" {
+		return
+	}
+	rs := s.RepoState(repoID)
+	RunTask(s, "signing-config:"+repoID, func(ctx context.Context) (gitcli.SigningConfig, error) {
+		return s.Ctx.GetSigningConfig(ctx, workspaceID, repoID)
+	}, func(cfg gitcli.SigningConfig, err error) {
+		if err != nil {
+			rs.SigningConfig.Set(nil)
+			s.ShowError(err)
+			return
+		}
+		rs.SigningConfig.Set(&cfg)
+	})
+}

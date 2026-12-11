@@ -5,6 +5,7 @@
       "history_cursor_expired": "History changed or its cached page expired. Reload history to continue.",
       "binary_missing": "Git executable was not found in PATH. Install Git {{required}} or newer and try again.",
       "version_unsupported": "Installed Git {{found}} is older than the required {{required}}. Please upgrade Git.",
+      "signing_failed": "Signing failed. No commit was created. {{reason}}",
       "index_locked": "Another Git process is holding .git/index.lock. Wait for it to finish or remove the stale lock file.",
       "raw": "Git error: {{detail}}",
       "error": "Git operation failed: {{error}}",

@@ -53,6 +53,7 @@ var GitCodes = []string{
 	GitMergeBlocked,
 	GitCommitMessageEmpty,
 	GitCommitTargetChanged,
+	GitSigningFailed,
 	GitNothingToCommit,
 	GitFixupMergeCommit,
 	GitFixupUnreachable,

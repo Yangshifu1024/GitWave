@@ -1,5 +1,14 @@
 {
   "commits": {
+    "signature": {
+      "verified": "已验证",
+      "unverified": "无法验证",
+      "invalid": "签名无效",
+      "title": "提交签名",
+      "willSign": "将使用 {{format}} 签名",
+      "enabled": "已启用（{{format}}）",
+      "disabled": "未启用。可运行 git help git-config 查看 commit.gpgSign 和 user.signingKey 的配置说明。"
+    },
     "action": {
       "cancel": "取消",
       "create": "创建",

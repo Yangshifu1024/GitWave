@@ -12,6 +12,7 @@ func svg(paths string) *ui.SVG {
 // Crisp vector icons aligned with MyGo's ui.Icon (inherits TextColor and font height).
 var (
 	Branch        = svg(`<line x1="5" y1="3" x2="5" y2="11"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="5" cy="3" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M5 10.5c0-2.5 6.5-1.5 6.5-3.5"/>`)
+	Lock          = svg(`<rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>`)
 	GitCommit     = svg(`<circle cx="8" cy="8" r="2.2"/><line x1="2" y1="8" x2="5.8" y2="8"/><line x1="10.2" y1="8" x2="14" y2="8"/>`)
 	GitMerge      = svg(`<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="10.5" r="1.5"/><line x1="4.5" y1="5" x2="4.5" y2="11"/><path d="M4.5 5.5c0 2.5 2 3.5 5.5 4.2"/>`)
 	Archive       = svg(`<rect x="2" y="3" width="12" height="3" rx="0.8"/><path d="M3.2 6v6.5a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V6"/><line x1="6.5" y1="9" x2="9.5" y2="9"/>`)

@@ -17,6 +17,10 @@ GitWave is a native desktop Git client built with Go (`CGO_ENABLED=0`) and [MyGo
 - **AI assistance** — draft commit messages and PR descriptions, explain diffs/commits/conflicts, and preview scrubbed prompts before sending them to your configured provider.
 - **Appearance** — Default, Glass, and Liquid Glass materials with native vibrancy on macOS and Windows.
 
+## Commit signing
+
+GitWave uses the active repository’s Git configuration. Set `commit.gpgsign=true` and `user.signingkey` to your OpenPGP signing key. For SSH signing, use Git 2.34 or later, set `gpg.format=ssh`, and point `user.signingkey` at your signing key or an agent-backed public key. Set `gpg.ssh.allowedSignersFile` to verify trusted SSH signers. Unlock the key through your local agent or graphical pinentry. General settings show the effective configuration, and opening a signed commit in History shows its verification result.
+
 ## Development
 
 Install Go 1.27 or later, Git >= 2.32.0, GNU Make, and Python 3. Builds use pure Go (`CGO_ENABLED=0`) with SQLite (`modernc.org/sqlite`) and Git CLI, requiring no C compiler or `libgit2` system headers.

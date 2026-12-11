@@ -30,6 +30,30 @@ import (
 func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 	commitDiff := ui.NewSignal[*gitcli.DiffSummary](nil)
 
+	type verifiedCommit struct {
+		sha       string
+		signature *domain.CommitSignature
+	}
+	verified := ui.NewSignal(verifiedCommit{})
+	signatureTask := "verify-signature:" + rs.RepoID
+	ui.OnCleanup(func() { st.CancelTask(signatureTask) })
+	ui.Watch(func() string { return rs.SelectedCommit.Get() }, func(sha, _ string) {
+		verified.Set(verifiedCommit{})
+		ws := st.ActiveWorkspace.Peek()
+		if st.Ctx == nil || ws == nil || sha == "" {
+			return
+		}
+		state.RunTask(st, signatureTask, func(ctx context.Context) (*domain.CommitSignature, error) {
+			return st.Ctx.VerifyCommitSignature(ctx, ws.ID, rs.RepoID, sha)
+		}, func(sig *domain.CommitSignature, err error) {
+			if err != nil {
+				st.ShowError(err)
+				return
+			}
+			verified.Set(verifiedCommit{sha: sha, signature: sig})
+		})
+	})
+
 	ui.Watch(func() string { return rs.SelectedCommit.Get() }, func(sha, _ string) {
 		ws := st.ActiveWorkspace.Peek()
 		if st.Ctx == nil || ws == nil || sha == "" {
@@ -62,7 +86,13 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 
 		ui.Column().Style(kit.FillAll).Children(func() {
 			// Full-width Commit Header above HistoryFiles split
-			renderFullWidthCommitHeader(st, rs, det)
+			renderFullWidthCommitHeader(st, rs, det, func() *domain.CommitSignature {
+				result := verified.Get()
+				if result.sha == det.SHA {
+					return result.signature
+				}
+				return nil
+			})
 
 			// Below header: Collapsible File Directory Tree | Diff/Blame Slot
 			filesPane := func() {
@@ -117,7 +147,7 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 	})
 }
 
-func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det *domain.CommitDetails) {
+func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det *domain.CommitDetails, signature func() *domain.CommitSignature) {
 	ws := st.ActiveWorkspace.Peek()
 	wsID := ""
 	if ws != nil {
@@ -185,6 +215,18 @@ func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det 
 				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.Text(fmt.Sprintf("%s <%s>", det.Author, det.AuthorEmail)).Style(kit.MutedSmall)
 					ui.Text(st.FormatUnixTimestamp(det.Time)).Style(kit.MutedSmall)
+					ui.Dynamic(func() {
+						if sig := signature(); sig != nil {
+							key := "commits.signature.unverified"
+							switch sig.Status {
+							case domain.SignatureVerified:
+								key = "commits.signature.verified"
+							case domain.SignatureInvalid:
+								key = "commits.signature.invalid"
+							}
+							ui.Badge(st.Locale.TR(key)).Tooltip(strings.TrimSpace(sig.Signer + "\n" + sig.Fingerprint))
+						}
+					})
 					ui.Text(short).Style(s.Font(theme.DefaultMonoFamily), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				})
 			})

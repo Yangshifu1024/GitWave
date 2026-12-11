@@ -244,6 +244,9 @@ func (c *GitClient) ExecuteInteractiveRebase(
 		return false, ClassifyGitError("rebase", res, err)
 	}
 	if res.ExitCode != 0 {
+		if err := c.rollbackSigningFailure(ctx, repoPath, "rebase", res); err != nil {
+			return false, err
+		}
 		if c.IsRebaseInProgress(ctx, repoPath) {
 			return true, nil
 		}

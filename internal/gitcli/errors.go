@@ -54,6 +54,12 @@ func ClassifyGitError(op string, res oscommands.Result, runErr error) error {
 		).WithCause(runErr)
 	}
 
+	switch op {
+	case "commit", "amend", "merge", "cherry-pick", "revert", "rebase":
+		if err := signingFailure(res); err != nil {
+			return err
+		}
+	}
 	stderr := strings.TrimSpace(string(res.Stderr))
 	if stderr == "" {
 		stderr = strings.TrimSpace(string(res.Stdout))
