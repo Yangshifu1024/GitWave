@@ -242,10 +242,22 @@ func TestDeepDirectoryEditsBeforeAndAfterWatch(t *testing.T) {
 	}
 	write := func(dir string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "f"), []byte("changed"), 0600); err != nil {
-			t.Fatal(err)
+		// Windows arms the directory read asynchronously after registration.
+		deadline := time.After(3 * time.Second)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if err := os.WriteFile(filepath.Join(dir, "f"), []byte(time.Now().String()), 0600); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-changes:
+				return
+			case <-ticker.C:
+			case <-deadline:
+				t.Fatal("no notification for deep file")
+			}
 		}
-		await()
 	}
 	write(deep)
 	newDir := filepath.Join(deep, "later", "inner")

@@ -510,7 +510,16 @@ func shouldIgnoreByMatcher(repoPath, absPath string, matcher *ignoreMatcher) boo
 	if slashed == "." || strings.HasPrefix(slashed, "../") || slashed == ".." {
 		return false
 	}
-	return matcher.Match(slashed, false)
+	if matcher.Match(slashed, false) {
+		return true
+	}
+	// A non-recursive backend can report a write to an ignored directory
+	// when its children change. Check the file type only for directory-only rules.
+	if matcher.Match(slashed, true) {
+		info, err := os.Lstat(absPath)
+		return err == nil && info.IsDir()
+	}
+	return false
 }
 
 func isNoisyDirName(name string) bool {
