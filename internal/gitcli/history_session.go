@@ -21,7 +21,6 @@ func (s *HistorySession) Close() {
 		}
 	}
 	historyOrdMu.Unlock()
-	for _, walk := range stopped {
-		walk.beginStop()
-	}
+	// Match stopWalks: cancel first, then join so git log children do not linger.
+	stopWalks(stopped)
 }

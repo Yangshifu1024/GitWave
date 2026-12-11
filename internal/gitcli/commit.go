@@ -76,6 +76,7 @@ func (c *GitClient) Commit(ctx context.Context, repoPath, message string) (strin
 }
 
 // CommitAt commits only if the branch, HEAD, and index still match expected.
+// The reviewed target is re-checked after the repository write lock is held.
 func (c *GitClient) CommitAt(ctx context.Context, repoPath, message string, expected CommitTarget) (string, error) {
 	return c.commitInner(ctx, repoPath, message, &expected)
 }
@@ -86,29 +87,114 @@ func (c *GitClient) commitInner(ctx context.Context, repoPath, message string, e
 		return "", domain.NewProtocolError(errcodes.GitCommitMessageEmpty, "commit message cannot be empty")
 	}
 
-	if expected != nil {
-		current, err := c.CommitTargetSnapshot(ctx, repoPath)
-		if err != nil {
-			return "", err
+	if expected == nil {
+		mergeInProgress := c.isMergeHeadPresent(ctx, repoPath)
+		if !mergeInProgress && !c.hasStagedChanges(ctx, repoPath) {
+			return "", domain.NewProtocolError(errcodes.GitNothingToCommit, "nothing to commit")
 		}
-		if current != *expected {
-			return "", domain.NewVersionConflictError(
+		res, err := c.RunWriteWithStdin(ctx, repoPath, strings.NewReader(trimmed), "commit", "--file=-")
+		if err != nil || res.ExitCode != 0 {
+			return "", ClassifyGitError("commit", res, err)
+		}
+		return c.headSHA(context.WithoutCancel(ctx), repoPath)
+	}
+
+	want := *expected
+	check := func() error {
+		current, err := c.commitTargetSnapshotLocked(ctx, repoPath)
+		if err != nil {
+			return err
+		}
+		if current != want {
+			return domain.NewVersionConflictError(
 				errcodes.GitCommitTargetChanged,
 				"The branch or staged changes changed. Review the refreshed changes before committing.",
 			)
 		}
+		mergeInProgress := c.mergeHeadPresentLocked(ctx, repoPath)
+		if !mergeInProgress && !c.hasStagedChangesLocked(ctx, repoPath) {
+			return domain.NewProtocolError(errcodes.GitNothingToCommit, "nothing to commit")
+		}
+		return nil
 	}
-
-	mergeInProgress := c.isMergeHeadPresent(ctx, repoPath)
-	if !mergeInProgress && !c.hasStagedChanges(ctx, repoPath) {
-		return "", domain.NewProtocolError(errcodes.GitNothingToCommit, "nothing to commit")
-	}
-
-	res, err := c.RunWriteWithStdin(ctx, repoPath, strings.NewReader(trimmed), "commit", "--file=-")
+	res, err := c.runCheckedWrite(ctx, repoPath, strings.NewReader(trimmed), check, "commit", "--file=-")
 	if err != nil || res.ExitCode != 0 {
+		var appErr *domain.AppError
+		if errors.As(err, &appErr) {
+			return "", err
+		}
 		return "", ClassifyGitError("commit", res, err)
 	}
 	return c.headSHA(context.WithoutCancel(ctx), repoPath)
+}
+
+// commitTargetSnapshotLocked mirrors CommitTargetSnapshot but must run under the
+// repository write lock, so it talks to the runner directly instead of RunRead.
+func (c *GitClient) commitTargetSnapshotLocked(ctx context.Context, repoPath string) (CommitTarget, error) {
+	var target CommitTarget
+
+	symRes, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "symbolic-ref", "-q", "HEAD"))
+	if err != nil {
+		return target, ClassifyGitError("symbolic-ref", symRes, err)
+	}
+	if symRes.ExitCode == 0 {
+		target.Branch = strings.TrimSpace(string(symRes.Stdout))
+	} else {
+		target.Branch = "HEAD"
+	}
+
+	headRes, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "rev-parse", "--verify", "HEAD"))
+	if err != nil {
+		return target, ClassifyGitError("rev-parse", headRes, err)
+	}
+	if headRes.ExitCode == 0 {
+		target.HeadSHA = strings.TrimSpace(string(headRes.Stdout))
+	}
+
+	lsRes, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "ls-files", "-s", "-z"))
+	if err != nil || lsRes.ExitCode != 0 {
+		return target, ClassifyGitError("ls-files", lsRes, err)
+	}
+	target.IndexHash = indexSnapshotHash(lsRes.Stdout)
+
+	if gitDir, gdErr := c.gitDirLocked(ctx, repoPath); gdErr == nil {
+		if mh, readErr := os.ReadFile(filepath.Join(gitDir, "MERGE_HEAD")); readErr == nil {
+			target.MergeHead = strings.TrimSpace(string(mh))
+		}
+	}
+	return target, nil
+}
+
+func (c *GitClient) gitDirLocked(ctx context.Context, repoPath string) (string, error) {
+	res, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "rev-parse", "--path-format=absolute", "--git-dir"))
+	if err != nil || res.ExitCode != 0 {
+		return "", ClassifyGitError("rev-parse", res, err)
+	}
+	dir := strings.TrimSpace(string(res.Stdout))
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repoPath, dir)
+	}
+	return filepath.Clean(dir), nil
+}
+
+func (c *GitClient) mergeHeadPresentLocked(ctx context.Context, repoPath string) bool {
+	gitDir, err := c.gitDirLocked(ctx, repoPath)
+	if err != nil {
+		return false
+	}
+	_, statErr := os.Stat(filepath.Join(gitDir, "MERGE_HEAD"))
+	return statErr == nil
+}
+
+func (c *GitClient) hasStagedChangesLocked(ctx context.Context, repoPath string) bool {
+	head, err := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, "rev-parse", "--verify", "HEAD"))
+	hasHead := err == nil && head.ExitCode == 0
+	args := []string{"diff", "--cached", "--quiet"}
+	if !hasHead {
+		args = append(args, EmptyTreeOID)
+	}
+	res, runErr := c.runner.Run(ctx, c.builder.Build(repoPath, true, false, args...))
+	return runErr == nil && res.ExitCode == 1
 }
 
 // AmendTarget pins the named branch and commit selected in the composer.
