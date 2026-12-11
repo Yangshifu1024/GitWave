@@ -1073,7 +1073,7 @@ func TestEvictBlockingCloseDoesNotTrapCanceledLookup(t *testing.T) {
 	historyLogWalksByKey[historyLogWalkKey{repo: stuck.repo, fp: stuck.fp}] = stuck
 	historyLogWalksByID[fresh.id] = fresh
 	historyLogWalksByKey[historyLogWalkKey{repo: fresh.repo, fp: fresh.fp}] = fresh
-	stopped := evictHistoryWalks()
+	stopped := evictHistoryWalks(fresh.id)
 	historyOrdMu.Unlock()
 	doneClose := make(chan struct{})
 	go func() {
@@ -1166,7 +1166,7 @@ func TestEvictStuckPipeDoesNotBlockCanceledLookup(t *testing.T) {
 	historyLogWalksByKey[historyLogWalkKey{repo: stuck.repo, fp: stuck.fp}] = stuck
 	historyLogWalksByID[fresh.id] = fresh
 	historyLogWalksByKey[historyLogWalkKey{repo: fresh.repo, fp: fresh.fp}] = fresh
-	stopped := evictHistoryWalks()
+	stopped := evictHistoryWalks(fresh.id)
 	historyOrdMu.Unlock()
 	// Production closes evicted pipes after releasing the walk lock.
 	for _, walk := range stopped {
@@ -1295,4 +1295,51 @@ func requireHistoryExpired(t *testing.T, err error) {
 	if !errors.As(err, &appErr) || appErr.Code != errcodes.GitHistoryCursorExpired {
 		t.Fatalf("err = %v, want cursor expired", err)
 	}
+}
+
+func TestHistorySearchReplacementPreservesMainCursor(t *testing.T) {
+	dir := t.TempDir()
+	git := historyGit(t, dir)
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	for i := 0; i < 4; i++ {
+		git("commit", "--allow-empty", "-m", fmt.Sprintf("abcdefgh %d", i))
+	}
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	main := &HistorySession{}
+	defer main.Close()
+	opts := HistoryPageOptions{Limit: 1, Session: main}
+	first, err := client.CommitLogPage(ctx, dir, opts)
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first %+v, %v", first, err)
+	}
+	for _, q := range "abcdefgh" {
+		search := &HistorySession{}
+		if _, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1, Query: string(q), Session: search}); err != nil {
+			t.Fatal(err)
+		}
+		search.Close()
+		if kept := len(walksForRepo(dir)); kept != 1 {
+			t.Fatalf("retained %d walks after search close", kept)
+		}
+	}
+	opts.Cursor = *first.NextCursor
+	seen := map[string]bool{first.Commits[0].SHA: true}
+	for i := 0; i < 2; i++ {
+		more, err := client.CommitLogPage(ctx, dir, opts)
+		if err != nil || len(more.Commits) != 1 || seen[more.Commits[0].SHA] || more.NextCursor == nil {
+			t.Fatalf("page %d: %+v %v", i, more, err)
+		}
+		seen[more.Commits[0].SHA] = true
+		opts.Cursor = *more.NextCursor
+	}
+	git("commit", "--allow-empty", "-m", "ref moved")
+	_, err = client.CommitLogPage(ctx, dir, opts)
+	requireHistoryExpired(t, err)
 }

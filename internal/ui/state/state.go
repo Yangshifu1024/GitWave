@@ -2,7 +2,7 @@ package state
 
 import (
 	"context"
-	"strings"
+
 	"sync"
 	"time"
 
@@ -157,10 +157,14 @@ type RepoUIState struct {
 	CommitBody        *ui.Signal[string]
 	CommitAmend       *ui.Signal[bool]
 
-	Commits              *ui.Signal[[]domain.CommitSummary]
-	GraphRows            *ui.Memo[[]domain.RowArt]
+	Commits              *HistoryList
 	MaxGraphLane         *ui.Memo[int]
 	FixupCommitCount     *ui.Memo[int]
+	graphSession         *gitcli.HistorySession
+	pendingLocate        *gitcli.HistorySession
+	historyBookmark      *historyBookmark
+	HistoryStart         *ui.Signal[string]
+	searchSession        *gitcli.HistorySession
 	HistoryCursor        *ui.Signal[string]
 	HistoryHasMore       *ui.Signal[bool]
 	HistoryLoadingMore   *ui.Signal[bool]
@@ -215,48 +219,9 @@ type RepoUIState struct {
 
 // NewRepoUIState allocates an isolated signal set for repoID.
 func NewRepoUIState(repoID string) *RepoUIState {
-	commits := ui.NewSignalFunc([]domain.CommitSummary(nil), nil)
-	graphRows := ui.NewMemoFunc(func() []domain.RowArt {
-		return domain.Route(commits.Get())
-	}, nil)
-	maxLane := ui.NewMemo(func() int {
-		rows := graphRows.Get()
-		cmts := commits.Get()
-		maxL := 0
-		for i, c := range cmts {
-			if int(c.Lane) > maxL {
-				maxL = int(c.Lane)
-			}
-			if i < len(rows) {
-				for _, p := range rows[i].Through {
-					if int(p) > maxL {
-						maxL = int(p)
-					}
-				}
-				for _, inc := range rows[i].Incoming {
-					if int(inc) > maxL {
-						maxL = int(inc)
-					}
-				}
-				for _, out := range rows[i].Outgoing {
-					if int(out) > maxL {
-						maxL = int(out)
-					}
-				}
-			}
-		}
-		return maxL
-	})
-	fixupCount := ui.NewMemo(func() int {
-		count := 0
-		for _, c := range commits.Get() {
-			sum := strings.TrimSpace(c.MessageSummary)
-			if strings.HasPrefix(sum, "fixup! ") || strings.HasPrefix(sum, "squash! ") {
-				count++
-			}
-		}
-		return count
-	})
+	commits := newHistoryList()
+	maxLane := ui.NewMemo(func() int { commits.Get(); return commits.graph.MaxLane })
+	fixupCount := ui.NewMemo(func() int { commits.Get(); return commits.graph.Fixups })
 	return &RepoUIState{
 		RepoID:                repoID,
 		ActiveTab:             ui.NewSignal(TabHistory),
@@ -281,9 +246,9 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		CommitBody:            ui.NewSignal(""),
 		CommitAmend:           ui.NewSignal(false),
 		Commits:               commits,
-		GraphRows:             graphRows,
 		MaxGraphLane:          maxLane,
 		FixupCommitCount:      fixupCount,
+		HistoryStart:          ui.NewSignal(""),
 		HistoryCursor:         ui.NewSignal(""),
 		HistoryHasMore:        ui.NewSignal(false),
 		HistoryLoadingMore:    ui.NewSignal(false),

@@ -42,24 +42,6 @@ type GraphItem struct {
 	IsHead bool
 }
 
-// BuildGraphItems combines commits with rs.GraphRows computed once per page update.
-func BuildGraphItems(commits []domain.CommitSummary, art []domain.RowArt, headSHA string) []GraphItem {
-	out := make([]GraphItem, len(commits))
-	for i, c := range commits {
-		var rowArt domain.RowArt
-		if i < len(art) {
-			rowArt = art[i]
-		}
-		out[i] = GraphItem{
-			Index:  i,
-			Commit: c,
-			Art:    rowArt,
-			IsHead: c.SHA != "" && c.SHA == headSHA,
-		}
-	}
-	return out
-}
-
 const (
 	graphMinWidth         float32 = 72
 	graphDefaultMaxWidth  float32 = 240
