@@ -296,3 +296,64 @@ func TestSSHSigningLiteralPublicKey(t *testing.T) {
 	runRawGit(t, dir, "config", "user.signingkey", "key::"+strings.TrimSpace(string(public)))
 	testSignedCommit(t, dir, writeCommit(t, c, dir, "a", "agent key"))
 }
+
+func TestSigningFailurePreservesExistingChanges(t *testing.T) {
+	ctx := context.Background()
+	for _, op := range []string{"merge", "cherry-pick", "revert", "rebase"} {
+		for _, mode := range []string{"staged", "unstaged", "partially staged", "untracked"} {
+			t.Run(op+"/"+mode, func(t *testing.T) {
+				dir, c := initTestRepo(t)
+				writeCommit(t, c, dir, "notes", "base")
+				runRawGit(t, dir, "switch", "-c", "topic")
+				writeCommit(t, c, dir, "topic.txt", "topic")
+				runRawGit(t, dir, "switch", "main")
+				writeCommit(t, c, dir, "main.txt", "main")
+				note := filepath.Join(dir, "notes")
+				put := func(path, content string) {
+					t.Helper()
+					if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if mode == "staged" || mode == "partially staged" {
+					put(note, "staged changes")
+					runRawGit(t, dir, "add", "notes")
+				}
+				if mode == "unstaged" || mode == "partially staged" {
+					put(note, "worktree changes")
+				}
+				untracked := filepath.Join(dir, "new.txt")
+				put(untracked, "private draft")
+				snapshot := func() string {
+					return strings.Join([]string{runRawGit(t, dir, "rev-parse", "HEAD"), runRawGit(t, dir, "write-tree"), runRawGit(t, dir, "diff", "--binary"), runRawGit(t, dir, "status", "--porcelain")}, "\n")
+				}
+				before := snapshot()
+				runRawGit(t, dir, "config", "commit.gpgsign", "true")
+				runRawGit(t, dir, "config", "gpg.program", filepath.Join(t.TempDir(), "missing-signer"))
+				var err error
+				switch op {
+				case "merge":
+					_, err = c.MergeBranch(ctx, dir, "topic", true)
+				case "cherry-pick":
+					err = c.CherryPickCommit(ctx, dir, "topic")
+				case "revert":
+					err = c.RevertCommit(ctx, dir, "HEAD")
+				case "rebase":
+					_, err = c.RebaseBranch(ctx, dir, "topic")
+				}
+				if err == nil {
+					t.Fatal("operation unexpectedly succeeded")
+				}
+				if mode == "untracked" || (mode == "unstaged" && op != "rebase") {
+					assertErrCode(t, err, errcodes.GitSigningFailed)
+				}
+				if after := snapshot(); after != before {
+					t.Fatalf("repository changed after failure\nbefore: %s\nafter: %s", before, after)
+				}
+				if raw, err := os.ReadFile(untracked); err != nil || string(raw) != "private draft" {
+					t.Fatal("lost untracked file", err)
+				}
+			})
+		}
+	}
+}
