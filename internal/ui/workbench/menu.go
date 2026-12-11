@@ -39,6 +39,13 @@ func ApplyAppMenu(st *state.AppState) {
 		}
 	}
 
+	// Start with the platform's complete editing menu (including macOS Speech).
+	editMenu := mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleEditMenu}}).Items()[0]
+	editMenu.Submenu = append(editMenu.Submenu, mygo.Separator(),
+		&mygo.MenuItem{Label: t("menu.undo.action"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, false, nil) }) }},
+		&mygo.MenuItem{Label: t("menu.undo.redo"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, true, nil) }) }},
+	)
+
 	items := []*mygo.MenuItem{
 		{
 			Label: "GitWave",
@@ -70,12 +77,7 @@ func ApplyAppMenu(st *state.AppState) {
 				{Role: mygo.RoleQuit},
 			},
 		},
-		{Label: t("menu.menus.edit"), Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(),
-			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RolePasteAndMatchStyle}, {Role: mygo.RoleDelete}, {Role: mygo.RoleSelectAll}, mygo.Separator(),
-			{Label: t("menu.undo.action"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, false, nil) }) }},
-			{Label: t("menu.undo.redo"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, true, nil) }) }},
-		}},
+		editMenu,
 		{
 			Label: t("menu.menus.workspace"),
 			Submenu: []*mygo.MenuItem{

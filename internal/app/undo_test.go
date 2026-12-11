@@ -110,6 +110,21 @@ func TestUndoRecordedOperations(t *testing.T) {
 			if preview.Change.Ref != target || preview.Change.Before != after || preview.Change.After != before {
 				t.Fatalf("wrong preview: %+v", preview)
 			}
+			if op == "amend" {
+				marker := filepath.Join(dir, ".git", "MERGE_HEAD")
+				if err := os.WriteFile(marker, []byte(side+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.PreviewUndo(ctx, ws.ID, repo.ID, false); err == nil {
+					t.Fatal("undo offered during merge")
+				}
+				if err := a.ApplyUndo(ctx, ws.ID, repo.ID, preview); err == nil {
+					t.Fatal("pending confirmation bypassed active merge")
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if op == "merge" {
 				run("update-ref", "refs/remotes/origin/main", after)
 				if e = a.ApplyUndo(ctx, ws.ID, repo.ID, preview); e == nil {
