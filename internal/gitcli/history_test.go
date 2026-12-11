@@ -135,6 +135,7 @@ func initDatedRepo(t *testing.T) string {
 	gitAt(t, dir, "", "config", "user.name", "Test User")
 	gitAt(t, dir, "", "config", "user.email", "test@example.com")
 	gitAt(t, dir, "", "config", "core.autocrlf", "false")
+	gitAt(t, dir, "", "config", "commit.gpgsign", "false")
 	return dir
 }
 

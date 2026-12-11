@@ -219,6 +219,7 @@ func TestSigningFailureRetainsStagedWorkAndAbortsRebase(t *testing.T) {
 	runRawGit(t, dir, "checkout", "-b", "topic", base)
 	head := writeCommit(t.Context(), t, c, dir, "b", "topic change")
 	runRawGit(t, dir, "config", "commit.gpgsign", "true")
+	runRawGit(t, dir, "config", "gpg.format", "openpgp")
 	runRawGit(t, dir, "config", "gpg.program", filepath.Join(t.TempDir(), "missing-program"))
 	if err := os.WriteFile(filepath.Join(dir, "b"), []byte("staged"), 0600); err != nil {
 		t.Fatal(err)
@@ -342,6 +343,7 @@ func TestSigningFailurePreservesExistingChanges(t *testing.T) {
 				}
 				before := snapshot()
 				runRawGit(t, dir, "config", "commit.gpgsign", "true")
+				runRawGit(t, dir, "config", "gpg.format", "openpgp")
 				runRawGit(t, dir, "config", "gpg.program", filepath.Join(t.TempDir(), "missing-signer"))
 				var err error
 				switch op {
