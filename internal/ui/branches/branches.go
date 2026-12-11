@@ -267,6 +267,13 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 			}
 		}).ContextMenu(func(m *ui.Menu) {
 			if !b.IsCurrent {
+				m.Item(st.Locale.T("commits.inspect.compareCurrent")).OnClick(func() {
+					ref := "refs/heads/" + b.Name
+					if b.Kind == domain.BranchKindRemote {
+						ref = "refs/remotes/" + b.Name
+					}
+					rs.OpenComparison(ref, "HEAD", true)
+				})
 				m.Item(st.Locale.T("branches.menu.checkout")).OnClick(func() { checkoutBranchGuarded(st, rs, b) })
 				m.Item(st.Locale.T("branches.menu.mergeIntoCurrent") + "…").OnClick(func() { mergeBranchWithPreview(st, b.Name) })
 				m.Item(st.Locale.T("branches.menu.rebaseCurrentOntoThis")).OnClick(func() { rebaseOnto(st, b.Name) })

@@ -138,6 +138,7 @@ func TagsSidebarSection(st *state.AppState, rs *state.RepoUIState) {
 					st.LocateCommit(ws.ID, rs.RepoID, tg.TargetSHA)
 				}
 			}).ContextMenu(func(m *ui.Menu) {
+				m.Item(st.Locale.T("commits.inspect.compareCurrent")).OnClick(func() { rs.OpenComparison("refs/tags/"+tg.Name, "HEAD", true) })
 				m.Item(st.Locale.T("app.workbench.viewCommit")).OnClick(func() {
 					if ws := st.ActiveWorkspace.Peek(); ws != nil {
 						rs.ActiveTab.Set(state.TabHistory)

@@ -1903,7 +1903,7 @@ func (c *GitClient) CommitsAheadOf(ctx context.Context, repoPath, base, head str
 
 // ResolveRefOID resolves a branch, tag, or rev expression to a commit SHA.
 func (c *GitClient) ResolveRefOID(ctx context.Context, repoPath, ref string) (string, error) {
-	res, err := c.RunRead(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
+	res, err := c.RunRead(ctx, repoPath, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil || res.ExitCode != 0 {
 		return "", domain.NewProtocolErrorWith(
 			errcodes.GitCannotResolveRef,

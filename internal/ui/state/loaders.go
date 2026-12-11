@@ -497,7 +497,7 @@ func (rs *RepoUIState) historyPageOptions() gitcli.HistoryPageOptions {
 
 func (s *AppState) applyHistory(workspaceID, repoID string, rs *RepoUIState, page domain.CommitPage) {
 	rs.setHistoryPage(page)
-	if sel := rs.SelectedCommit.Peek(); sel == "" && len(page.Commits) > 0 {
+	if rs.SelectedCommit.Peek() == "" && rs.Inspection.Peek() == nil && len(page.Commits) > 0 {
 		s.SelectCommit(workspaceID, repoID, page.Commits[0].SHA)
 	}
 }
@@ -563,7 +563,11 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 		return
 	}
 	rs := s.RepoState(repoID)
-	if query == "" && author == "" {
+	path := rs.SearchPath.Peek()
+	if author == "" {
+		author = rs.SearchAuthor.Peek()
+	}
+	if query == "" && author == "" && path == "" {
 		s.ClearHistorySearch(repoID)
 		return
 	}
@@ -586,6 +590,7 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 			Cursor: cursor,
 			Query:  query,
 			Author: author,
+			Path:   path,
 		})
 	}, func(page domain.CommitPage, err error) {
 		rs.HistorySearchRunning.Set(false)
@@ -624,6 +629,7 @@ func (s *AppState) SelectCommit(workspaceID, repoID, commitSHA string) {
 	}
 	rs := s.RepoState(repoID)
 	s.cancelHistoryLocate(rs)
+	rs.Inspection.Set(nil)
 	rs.SelectedCommit.Set(commitSHA)
 	RunTask(s, "commit-details:"+repoID, func(ctx context.Context) (domain.CommitDetails, error) {
 		return s.Ctx.GetCommitDetails(ctx, workspaceID, repoID, commitSHA)

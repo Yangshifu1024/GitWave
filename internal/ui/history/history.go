@@ -45,31 +45,39 @@ func View(st *state.AppState) {
 			}
 			searchMu.Unlock()
 		}
-		scheduleSearch := func(q string) {
+		type filters struct{ query, author, path string }
+		currentFilters := func() filters { return filters{rs.SearchQuery.Peek(), rs.SearchAuthor.Peek(), rs.SearchPath.Peek()} }
+		ui.OnCleanup(stopSearchTimer)
+		clearSearch := func() {
+			stopSearchTimer()
+			rs.SearchQuery.Set("")
+			rs.SearchPath.Set("")
+			rs.SearchAuthor.Set("")
+			st.ClearHistorySearch(rs.RepoID)
+		}
+		scheduleSearch := func(q filters) {
 			searchMu.Lock()
 			if searchTimer != nil {
 				searchTimer.Stop()
 			}
 			searchTimer = time.AfterFunc(250*time.Millisecond, func() {
 				st.Post(func() {
-					if !rs.HistorySearchOpen.Peek() || rs.SearchQuery.Peek() != q || st.ActiveRepoID.Peek() != rs.RepoID {
-						return
-					}
-					if ws := st.ActiveWorkspace.Peek(); ws != nil {
-						st.RunHistorySearch(ws.ID, rs.RepoID, q, "", true)
+					if ws := st.ActiveWorkspace.Peek(); ws != nil && st.ActiveRepoID.Peek() == rs.RepoID && rs.HistorySearchOpen.Peek() && q == currentFilters() {
+						st.RunHistorySearch(ws.ID, rs.RepoID, q.query, q.author, true)
 					}
 				})
 			})
 			searchMu.Unlock()
 		}
-		ui.Watch(func() string { return rs.SearchQuery.Get() }, func(q, prev string) {
+		ui.Watch(func() filters { return filters{rs.SearchQuery.Get(), rs.SearchAuthor.Get(), rs.SearchPath.Get()} }, func(q, prev filters) {
 			if q == prev {
 				return
 			}
-			if !rs.HistorySearchOpen.Peek() && q == "" {
+			if !rs.HistorySearchOpen.Peek() && q == (filters{}) {
 				stopSearchTimer()
 				return
 			}
+			st.ClearHistorySearch(rs.RepoID)
 			scheduleSearch(q)
 		})
 
@@ -94,6 +102,7 @@ func View(st *state.AppState) {
 
 				branches.BranchPickerPopover(st, rs)
 				branches.RefreshButton(st, rs)
+				ui.Button(st.Locale.TR("commits.inspect.compare")).OnClick(func() { rs.OpenComparison("", "HEAD", true) })
 
 				ui.Show(func() bool { return rs.FixupCommitCount.Get() > 0 }, func() {
 					ui.Button(func() string {
@@ -121,9 +130,7 @@ func View(st *state.AppState) {
 					next := !rs.HistorySearchOpen.Peek()
 					rs.HistorySearchOpen.Set(next)
 					if !next {
-						stopSearchTimer()
-						rs.SearchQuery.Set("")
-						st.ClearHistorySearch(rs.RepoID)
+						clearSearch()
 					}
 				})
 			})
@@ -153,25 +160,21 @@ func View(st *state.AppState) {
 							}).Style(s.Grow(1))
 						sf.OnKey(func(e ui.KeyEvent) bool {
 							if e.Key == ui.KeyEscape {
-								stopSearchTimer()
 								rs.HistorySearchOpen.Set(false)
-								rs.SearchQuery.Set("")
-								st.ClearHistorySearch(rs.RepoID)
+								clearSearch()
 								return true
 							}
 							return false
 						})
 						sf.Focus()
+						ui.TextInput(rs.SearchAuthor).Placeholder(st.Locale.TR("commits.inspect.byAuthor")).Style(s.Width(110))
+						ui.TextInput(rs.SearchPath).Placeholder(st.Locale.TR("commits.inspect.byPath")).Style(s.Width(140))
 
-						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(func() {
-							stopSearchTimer()
-							rs.SearchQuery.Set("")
-							st.ClearHistorySearch(rs.RepoID)
-						})
+						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(clearSearch)
 					})
 
 					ui.Show(func() bool {
-						return rs.SearchQuery.Get() != "" || len(rs.HistorySearchResults.Get()) > 0
+						return rs.SearchQuery.Get() != "" || rs.SearchAuthor.Get() != "" || rs.SearchPath.Get() != "" || len(rs.HistorySearchResults.Get()) > 0
 					}, func() {
 						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 							ui.Show(rs.HistorySearchRunning, func() {
@@ -282,7 +285,13 @@ func View(st *state.AppState) {
 		}
 
 		bottomPane := func() {
-			CommitDetailsPane(st, rs)
+			ui.DynamicOn(func() *state.HistoryInspection { return rs.Inspection.Get() }, func(req *state.HistoryInspection) {
+				if req == nil {
+					CommitDetailsPane(st, rs)
+					return
+				}
+				renderInspection(st, rs, *req)
+			})
 		}
 
 		ui.Column().Style(kit.FillAll).Children(func() {

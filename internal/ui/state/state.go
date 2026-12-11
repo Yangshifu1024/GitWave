@@ -177,6 +177,8 @@ type RepoUIState struct {
 	CommitDetails        *ui.Signal[*domain.CommitDetails]
 	CommitHeaderExpanded *ui.Signal[bool]
 	SelectedCommitFile   *ui.Signal[string]
+	Inspection           *ui.Signal[*HistoryInspection]
+	SearchPath           *ui.Signal[string]
 	SearchQuery          *ui.Signal[string]
 	SearchAuthor         *ui.Signal[string]
 	HistorySearchOpen    *ui.Signal[bool]
@@ -262,6 +264,8 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		CommitDetails:         ui.NewSignal[*domain.CommitDetails](nil),
 		CommitHeaderExpanded:  ui.NewSignal(false),
 		SelectedCommitFile:    ui.NewSignal(""),
+		Inspection:            ui.NewSignal[*HistoryInspection](nil),
+		SearchPath:            ui.NewSignal(""),
 		SearchQuery:           ui.NewSignal(""),
 		SearchAuthor:          ui.NewSignal(""),
 		HistorySearchOpen:     ui.NewSignal(false),
