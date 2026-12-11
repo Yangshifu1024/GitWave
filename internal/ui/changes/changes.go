@@ -102,6 +102,28 @@ func findFileChange(files []domain.FileChange, path string, staged bool) (domain
 	return domain.FileChange{}, false
 }
 
+// stagedPaths includes the index deletion belonging to a staged rename.
+func stagedPaths(files []domain.FileChange) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	add := func(path string) {
+		if !seen[path] {
+			paths = append(paths, path)
+			seen[path] = true
+		}
+	}
+	for _, file := range files {
+		if !file.Staged {
+			continue
+		}
+		add(file.Path)
+		if file.Kind == domain.FileStatusKindRenamed && file.OldPath != nil {
+			add(*file.OldPath)
+		}
+	}
+	return paths
+}
+
 func confirmDiscardFiles(st *state.AppState, rs *state.RepoUIState, files []domain.FileChange) {
 	files = discardableUnstagedFiles(files)
 	if len(files) == 0 || st.ActiveWorkspace.Peek() == nil {
@@ -222,12 +244,7 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 				if st.Ctx == nil || ws == nil {
 					return
 				}
-				var paths []string
-				for _, f := range rs.WorkingCopy.Peek().Files {
-					if f.Staged {
-						paths = append(paths, f.Path)
-					}
-				}
+				paths := stagedPaths(rs.WorkingCopy.Peek().Files)
 				runRepoMutation(st, rs.RepoID, "unstage-all", func(ctx context.Context) error {
 					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, paths)
 				})
@@ -287,8 +304,13 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 				if st.Ctx == nil || ws == nil || selPath == "" || !selStaged {
 					return
 				}
+				file, found := findFileChange(rs.WorkingCopy.Peek().Files, selPath, true)
+				if !found {
+					return
+				}
+				paths := stagedPaths([]domain.FileChange{file})
 				runRepoMutation(st, rs.RepoID, "unstage-one", func(ctx context.Context) error {
-					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, []string{selPath})
+					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, paths)
 				})
 			})
 

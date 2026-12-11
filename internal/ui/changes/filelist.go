@@ -15,43 +15,37 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
 
-type changeRowItem struct {
-	File    domain.FileChange
-	Added   uint32
-	Deleted uint32
+type changeGroups struct {
+	unstaged, staged []*domain.FileChange
 }
 
-// FileList renders Conflicts -> Unstaged (top, collapsible) -> Staged (bottom, collapsible)
-// with Checkbox row toggles and complete right-click context menus.
+// groupChanges shares the immutable snapshot's file metadata with virtual rows.
+func groupChanges(files []domain.FileChange) changeGroups {
+	stagedCount := 0
+	for i := range files {
+		if files[i].Staged {
+			stagedCount++
+		}
+	}
+	rows := make([]*domain.FileChange, len(files))
+	split := len(files) - stagedCount
+	groups := changeGroups{unstaged: rows[:0:split], staged: rows[split:split]}
+	for i := range files {
+		f := &files[i]
+		if f.Staged {
+			groups.staged = append(groups.staged, f)
+		} else {
+			groups.unstaged = append(groups.unstaged, f)
+		}
+	}
+	return groups
+}
+
+// FileList renders conflict, unstaged and staged rows for the active working copy.
 func FileList(st *state.AppState, rs *state.RepoUIState) {
-	unstagedItems := ui.NewMemoFunc(func() []changeRowItem {
-		wc := rs.WorkingCopy.Get()
-		counts := rs.LineCounts.Get()
-		var out []changeRowItem
-		for _, f := range wc.Files {
-			if f.Staged {
-				continue
-			}
-			c := counts[gitcli.LineCountKey{Path: f.Path, Staged: false}]
-			out = append(out, changeRowItem{File: f, Added: c[0], Deleted: c[1]})
-		}
-		return out
-	}, nil)
-
-	stagedItems := ui.NewMemoFunc(func() []changeRowItem {
-		wc := rs.WorkingCopy.Get()
-		counts := rs.LineCounts.Get()
-		var out []changeRowItem
-		for _, f := range wc.Files {
-			if !f.Staged {
-				continue
-			}
-			c := counts[gitcli.LineCountKey{Path: f.Path, Staged: true}]
-			out = append(out, changeRowItem{File: f, Added: c[0], Deleted: c[1]})
-		}
-		return out
-	}, nil)
-
+	groups := ui.NewMemoFunc(func() changeGroups { return groupChanges(rs.WorkingCopy.Get().Files) }, nil)
+	unstagedItems := ui.NewMemoFunc(func() []*domain.FileChange { return groups.Get().unstaged }, nil)
+	stagedItems := ui.NewMemoFunc(func() []*domain.FileChange { return groups.Get().staged }, nil)
 	selectedKey := ui.NewSignal("")
 	ui.Watch(func() [2]any {
 		return [2]any{rs.SelectedFile.Get(), rs.SelectedFileStaged.Get()}
@@ -121,8 +115,8 @@ func FileList(st *state.AppState, rs *state.RepoUIState) {
 		)
 
 		ui.Show(rs.UnstagedExpanded, func() {
-			ui.List(unstagedItems, func(it changeRowItem) string { return "unstaged:" + it.File.Path }, func(it changeRowItem, r ui.ListRow) {
-				renderFileRow(st, rs, selectedKey, it)
+			ui.List(unstagedItems, func(f *domain.FileChange) string { return f.Path }, func(f *domain.FileChange, r ui.ListRow) {
+				renderFileRow(st, rs, selectedKey, *f)
 			}).RowHeight(28).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(60))
 		})
 
@@ -137,10 +131,7 @@ func FileList(st *state.AppState, rs *state.RepoUIState) {
 					if st.Ctx == nil || ws == nil {
 						return
 					}
-					var paths []string
-					for _, item := range stagedItems.Peek() {
-						paths = append(paths, item.File.Path)
-					}
+					paths := stagedPaths(rs.WorkingCopy.Peek().Files)
 					runRepoMutation(st, rs.RepoID, "unstage-all", func(ctx context.Context) error {
 						return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, paths)
 					})
@@ -149,15 +140,14 @@ func FileList(st *state.AppState, rs *state.RepoUIState) {
 		)
 
 		ui.Show(rs.StagedExpanded, func() {
-			ui.List(stagedItems, func(it changeRowItem) string { return "staged:" + it.File.Path }, func(it changeRowItem, r ui.ListRow) {
-				renderFileRow(st, rs, selectedKey, it)
+			ui.List(stagedItems, func(f *domain.FileChange) string { return f.Path }, func(f *domain.FileChange, r ui.ListRow) {
+				renderFileRow(st, rs, selectedKey, *f)
 			}).RowHeight(28).Style(s.Height(150), s.Width(s.Fill))
 		})
 	})
 }
 
-func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Signal[string], it changeRowItem) {
-	f := it.File
+func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Signal[string], f domain.FileChange) {
 	key := "unstaged:" + f.Path
 	if f.Staged {
 		key = "staged:" + f.Path
@@ -179,7 +169,7 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 		}
 		runRepoMutation(st, rs.RepoID, "toggle-stage", func(ctx context.Context) error {
 			if f.Staged {
-				return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, []string{f.Path})
+				return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, stagedPaths([]domain.FileChange{f}))
 			}
 			return st.Ctx.StageFiles(ctx, ws.ID, rs.RepoID, []string{f.Path})
 		})
@@ -201,7 +191,10 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 		} else {
 			ui.Spacer()
 		}
-		kit.DiffStatPill(it.Added, it.Deleted)
+		ui.Dynamic(func() {
+			counts := rs.LineCounts.Get()[gitcli.LineCountKey{Path: f.Path, Staged: f.Staged}]
+			kit.DiffStatPill(counts[0], counts[1])
+		})
 	}).OnClick(func() {
 		rs.SelectedFile.Set(f.Path)
 		rs.SelectedFileStaged.Set(f.Staged)
@@ -219,7 +212,7 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 		if f.Staged {
 			m.Item(st.Locale.T("changes.action.unstage")).OnClick(func() {
 				runRepoMutation(st, rs.RepoID, "unstage-one", func(ctx context.Context) error {
-					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, []string{f.Path})
+					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, stagedPaths([]domain.FileChange{f}))
 				})
 			})
 		} else {
@@ -252,6 +245,9 @@ func runRepoMutation(st *state.AppState, repoID, key string, fn func(context.Con
 	}, func(_ struct{}, err error) {
 		if err != nil {
 			st.ShowError(err)
+			if key == "discard" {
+				st.RefreshActiveRepo()
+			}
 			return
 		}
 		st.RefreshActiveRepo()
