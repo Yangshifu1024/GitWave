@@ -38,6 +38,18 @@ func (c *GitClient) restoreInterruptedCheckout(ctx context.Context, path, origin
 		return ClassifyGitError("diff-tree", res, err)
 	}
 	fields := bytes.Split(res.Stdout, []byte{0})
+	// The temporary index describes attempted. A single worktree diff finds
+	// every tracked path that no longer matches that snapshot.
+	res, err = run(nil, "diff", "--name-only", "--no-ext-diff", "--no-renames", "-z", attempted, "--")
+	if err != nil || res.ExitCode != 0 {
+		return ClassifyGitError("diff", res, err)
+	}
+	changed := make(map[string]bool)
+	for name := range bytes.SplitSeq(res.Stdout, []byte{0}) {
+		if len(name) > 0 {
+			changed[string(name)] = true
+		}
+	}
 	var restore bytes.Buffer
 	for i := 0; i+1 < len(fields); i += 2 {
 		name := string(fields[i+1])
@@ -49,14 +61,8 @@ func (c *GitClient) restoreInterruptedCheckout(ctx context.Context, path, origin
 			if _, err := os.Lstat(filepath.Join(path, filepath.FromSlash(name))); !os.IsNotExist(err) {
 				continue
 			}
-		} else {
-			match, err := run(nil, "diff", "--quiet", "--no-ext-diff", attempted, "--", literalPathspec(name))
-			if err != nil || match.ExitCode > 1 {
-				return ClassifyGitError("diff", match, err)
-			}
-			if match.ExitCode != 0 {
-				continue
-			}
+		} else if changed[name] {
+			continue
 		}
 		restore.WriteString(literalPathspec(name))
 		restore.WriteByte(0)
