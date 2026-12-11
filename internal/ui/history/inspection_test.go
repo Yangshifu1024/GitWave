@@ -27,7 +27,7 @@ func TestModifiedCommitClickOpensOrderedComparison(t *testing.T) {
 	rs.SelectedCommit.Set(commits[0].SHA)
 	tt := ui.NewTester(func() { View(st) }, 1100, 700)
 	t.Cleanup(tt.Close)
-	tt.HoldModifiers(ui.Ctrl)
+	tt.HoldModifiers(ui.Cmd)
 	if err := tt.Click("older"); err != nil {
 		t.Fatal(err)
 	}
