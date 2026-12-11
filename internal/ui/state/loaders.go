@@ -420,7 +420,7 @@ func (s *AppState) LoadHistoryInitial(workspaceID, repoID string) {
 			s.ShowError(err)
 			return
 		}
-		if !slices.EqualFunc(rs.Commits.Peek(), page.Commits, sameCommitSummary) {
+		if !rs.Commits.equals(page.Commits) {
 			rs.Commits.Set(page.Commits)
 		}
 		cursor := ""
@@ -453,11 +453,7 @@ func (s *AppState) LoadHistoryMore(workspaceID, repoID string) {
 		if err != nil {
 			return
 		}
-		existing := rs.Commits.Peek()
-		combined := make([]domain.CommitSummary, 0, len(existing)+len(page.Commits))
-		combined = append(combined, existing...)
-		combined = append(combined, page.Commits...)
-		rs.Commits.Set(combined)
+		rs.Commits.Append(page.Commits)
 		nextCur := ""
 		if page.NextCursor != nil {
 			nextCur = *page.NextCursor
@@ -574,11 +570,7 @@ func (s *AppState) loadHistoryUntilCommit(workspaceID, repoID, commitSHA string,
 		if err != nil {
 			return
 		}
-		existing := rs.Commits.Peek()
-		combined := make([]domain.CommitSummary, 0, len(existing)+len(page.Commits))
-		combined = append(combined, existing...)
-		combined = append(combined, page.Commits...)
-		rs.Commits.Set(combined)
+		rs.Commits.Append(page.Commits)
 		nextCur := ""
 		if page.NextCursor != nil {
 			nextCur = *page.NextCursor

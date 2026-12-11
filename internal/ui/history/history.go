@@ -35,13 +35,6 @@ func View(st *state.AppState) {
 		c := ui.Current()
 		winSize := c.Size()
 
-		graphItems := ui.NewMemoFunc(func() []GraphItem {
-			commits := rs.Commits.Get()
-			art := rs.GraphRows.Get()
-			headSHA := rs.WorkingCopy.Get().SHA
-			return BuildGraphItems(commits, art, headSHA)
-		}, nil)
-
 		var searchMu sync.Mutex
 		var searchTimer *time.Timer
 		stopSearchTimer := func() {
@@ -236,24 +229,25 @@ func View(st *state.AppState) {
 				RenderGraphHeader(st, rs, func() float32 { return winSize.Get().Width })
 
 				// Virtualized commit graph list with keyboard navigation
-				list := ui.List(graphItems, func(it GraphItem) string { return it.Commit.SHA }, func(it GraphItem, r ui.ListRow) {
-					RenderGraphRow(st, rs, it, func() float32 { return winSize.Get().Width })
+				list := ui.List(rs.Commits.Get, func(row *domain.HistoryRow) string { return row.SHA }, func(row *domain.HistoryRow, r ui.ListRow) {
+					ui.Dynamic(func() {
+						rs.Commits.Get()
+						isHead := row.SHA != "" && row.SHA == rs.WorkingCopy.Get().SHA
+						RenderGraphRow(st, rs, GraphItem{Index: row.Index, Commit: row.CommitSummary, Art: row.Art, IsHead: isHead}, func() float32 { return winSize.Get().Width })
+					})
 				}).RowHeight(29).NearEnd(40).EndReached(func(_ int) {
 					if ws := st.ActiveWorkspace.Peek(); ws != nil {
 						st.LoadHistoryMore(ws.ID, rs.RepoID)
 					}
 				}).Style(s.Grow(1), s.Width(s.Fill))
 
-				scrollPending := func(seq uint64, sha string, items []GraphItem) {
+				scrollPending := func(seq uint64, sha string) {
 					if seq == 0 || sha == "" || seq == rs.LocateHandledSeq {
 						return
 					}
-					for i, it := range items {
-						if it.Commit.SHA == sha {
-							rs.LocateHandledSeq = seq
-							list.ScrollTo(i, s.Center)
-							return
-						}
+					if index := rs.Commits.Index(sha); index >= 0 {
+						rs.LocateHandledSeq = seq
+						list.ScrollTo(index, s.Center)
 					}
 				}
 				type locateKey struct {
@@ -265,12 +259,12 @@ func View(st *state.AppState) {
 					return locateKey{
 						seq:   rs.LocateCommitSeq.Get(),
 						sha:   rs.LocateCommitSHA.Get(),
-						count: len(graphItems.Get()),
+						count: len(rs.Commits.Get()),
 					}
 				}, func(cur, _ locateKey) {
-					scrollPending(cur.seq, cur.sha, graphItems.Peek())
+					scrollPending(cur.seq, cur.sha)
 				})
-				scrollPending(rs.LocateCommitSeq.Peek(), rs.LocateCommitSHA.Peek(), graphItems.Peek())
+				scrollPending(rs.LocateCommitSeq.Peek(), rs.LocateCommitSHA.Peek())
 
 				list.OnKey(func(e ui.KeyEvent) bool {
 					return handleCommitListKey(st, rs, e, list)
@@ -294,19 +288,13 @@ func View(st *state.AppState) {
 	})
 }
 
-func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent, list *ui.ListElement[GraphItem, string]) bool {
+func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent, list *ui.ListElement[*domain.HistoryRow, string]) bool {
 	commits := rs.Commits.Peek()
 	if len(commits) == 0 {
 		return false
 	}
 	cur := rs.SelectedCommit.Peek()
-	idx := -1
-	for i, c := range commits {
-		if c.SHA == cur {
-			idx = i
-			break
-		}
-	}
+	idx := rs.Commits.Index(cur)
 	next := -1
 	switch e.Key {
 	case ui.KeyDown:
