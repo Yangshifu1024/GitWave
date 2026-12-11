@@ -18,6 +18,9 @@ func TestMain(m *testing.M) {
 	if handled, code := askpass.DispatchInternalMode(os.Args[1:]); handled {
 		os.Exit(code)
 	}
+	// Host profiles may enable commit signing; keep package tests hermetic.
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	_ = os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	os.Exit(m.Run())
 }
 

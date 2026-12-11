@@ -3,17 +3,25 @@ package watcher
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 )
 
 const defaultDebounce = 300 * time.Millisecond
+
+// worktreeWatchBudget caps optional nested worktree directory watches on
+// non-recursive backends (inotify/kqueue). Beyond the budget, nested edits may
+// only surface after a parent-directory refresh. Tests may lower this value.
+var worktreeWatchBudget = 4096
 
 // RepoWatcher watches the active repository for external filesystem & Git ref changes,
 // coalescing noisy bursts and suppressing events generated during GitWave's own write locks.
@@ -106,6 +114,7 @@ func (w *RepoWatcher) WatchWithGeneration(repoPath string, onChange func()) (uin
 		if err := addWatchTarget(fw, repoPath, target); err != nil {
 			if _, optional := worktreeDirs[target]; optional {
 				delete(worktreeDirs, target)
+				logOptionalWatchSkip(repoPath, target, err)
 				continue
 			}
 			if target != repoPath && errors.Is(err, os.ErrNotExist) {
@@ -300,7 +309,7 @@ func (w *RepoWatcher) loop(
 			timerC = nil
 			if rescan {
 				matcher = loadIgnoreMatcher(repoPath)
-				syncWorktreeDirs(fw, matcher, watchedDirs, invalidated)
+				syncWorktreeDirs(fw, repoPath, matcher, watchedDirs, invalidated)
 				clear(invalidated)
 				rescan = false
 			}
@@ -475,11 +484,82 @@ func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[st
 	addIfDir(filepath.Join(dotGit, "refs", "heads"))
 	addIfDir(filepath.Join(dotGit, "info"))
 
-	for _, dir := range matcher.dirs {
+	for _, dir := range selectWorktreeWatchDirs(repoPath, matcher.dirs) {
 		dirs = append(dirs, dir)
 		worktreeDirs[dir] = struct{}{}
 	}
 	return dirs, worktreeDirs
+}
+
+// selectWorktreeWatchDirs keeps shallow directories first so a truncated budget
+// still leaves a watched ancestor for deeper unwatched trees.
+func selectWorktreeWatchDirs(repoPath string, discovered []string) []string {
+	budget := worktreeWatchBudget
+	if budget < 0 {
+		budget = 0
+	}
+	if len(discovered) == 0 || budget == 0 {
+		if len(discovered) > 0 {
+			slog.Warn("worktree watch budget reached; nested directories beyond the budget rely on ancestor refresh",
+				"repo", repoPath,
+				"budget", budget,
+				"discovered", len(discovered),
+			)
+		}
+		return nil
+	}
+	ranked := append([]string(nil), discovered...)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		di, dj := watchDirDepth(repoPath, ranked[i]), watchDirDepth(repoPath, ranked[j])
+		if di != dj {
+			return di < dj
+		}
+		return ranked[i] < ranked[j]
+	})
+	if len(ranked) > budget {
+		slog.Warn("worktree watch budget reached; nested directories beyond the budget rely on ancestor refresh",
+			"repo", repoPath,
+			"budget", budget,
+			"discovered", len(discovered),
+		)
+		ranked = ranked[:budget]
+	}
+	return ranked
+}
+
+func watchDirDepth(repoPath, abs string) int {
+	rel, err := filepath.Rel(repoPath, abs)
+	if err != nil {
+		return int(^uint(0) >> 1)
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." {
+		return 0
+	}
+	return strings.Count(rel, "/") + 1
+}
+
+func logOptionalWatchSkip(repoPath, target string, err error) {
+	attrs := []any{"repo", repoPath, "path", target, "error", err}
+	if isWatchQuotaError(err) {
+		slog.Warn("filesystem watch quota exhausted; nested directory watches degraded", attrs...)
+		return
+	}
+	slog.Warn("optional nested directory watch skipped", attrs...)
+}
+
+func isWatchQuotaError(err error) bool {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		switch errno {
+		case syscall.ENOSPC, syscall.EMFILE, syscall.ENOMEM:
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no space left") ||
+		strings.Contains(msg, "too many open files") ||
+		(strings.Contains(msg, "inotify") && strings.Contains(msg, "limit"))
 }
 
 func addWatchTarget(fw fsWatch, repoPath, target string) error {
@@ -496,16 +576,17 @@ func addWatchTarget(fw fsWatch, repoPath, target string) error {
 	return fw.Add(target)
 }
 
-func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]struct{}, invalidated map[string]bool) {
+func syncWorktreeDirs(fw fsWatch, repoPath string, matcher *ignoreMatcher, watched map[string]struct{}, invalidated map[string]bool) {
+	selected := selectWorktreeWatchDirs(repoPath, matcher.dirs)
 	if _, ok := fw.(treeWatch); ok {
 		clear(watched)
-		for _, dir := range matcher.dirs {
+		for _, dir := range selected {
 			watched[dir] = struct{}{}
 		}
 		return
 	}
-	wanted := make(map[string]struct{}, len(matcher.dirs))
-	for _, dir := range matcher.dirs {
+	wanted := make(map[string]struct{}, len(selected))
+	for _, dir := range selected {
 		wanted[dir] = struct{}{}
 	}
 	for existing := range watched {
@@ -525,11 +606,13 @@ func syncWorktreeDirs(fw fsWatch, matcher *ignoreMatcher, watched map[string]str
 		}
 	}
 	// Remove old names before adding new names for the same directory inode.
-	for _, dir := range matcher.dirs {
+	for dir := range wanted {
 		if _, exists := watched[dir]; !exists {
-			if fw.Add(dir) == nil {
-				watched[dir] = struct{}{}
+			if err := fw.Add(dir); err != nil {
+				logOptionalWatchSkip(repoPath, dir, err)
+				continue
 			}
+			watched[dir] = struct{}{}
 		}
 	}
 }

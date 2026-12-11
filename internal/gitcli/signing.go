@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
+
+// signingAbortTimeout bounds cleanup after a signer failure so a canceled or
+// timed-out operation context cannot leave rebase/merge/cherry-pick/revert open.
+const signingAbortTimeout = 30 * time.Second
 
 // SigningConfig describes Git's effective settings. Git owns signing and key access.
 type SigningConfig struct {
@@ -97,26 +102,30 @@ func signingFailure(res oscommands.Result) error {
 
 // rollbackSigningFailure aborts a newly started sequence if Git left it active.
 // A failed manual commit of an existing conflict resolution keeps the user's index.
+// Detection and abort use a detached context so an already-canceled or timed-out
+// operation context cannot skip cleanup.
 func (c *GitClient) rollbackSigningFailure(ctx context.Context, repoPath, op string, res oscommands.Result) error {
 	cause := signingFailure(res)
 	if cause == nil {
 		return nil
 	}
+	abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signingAbortTimeout)
+	defer cancel()
 	active := false
 	switch op {
 	case "rebase":
-		active = c.IsRebaseInProgress(ctx, repoPath)
+		active = c.IsRebaseInProgress(abortCtx, repoPath)
 	case "merge":
-		active = c.IsMergeInProgress(ctx, repoPath)
+		active = c.IsMergeInProgress(abortCtx, repoPath)
 	case "revert":
-		active = c.hasGitDirMarker(ctx, repoPath, "REVERT_HEAD") || c.hasGitDirMarker(ctx, repoPath, "sequencer/head")
+		active = c.hasGitDirMarker(abortCtx, repoPath, "REVERT_HEAD") || c.hasGitDirMarker(abortCtx, repoPath, "sequencer/head")
 	case "cherry-pick":
-		active = c.hasGitDirMarker(ctx, repoPath, "CHERRY_PICK_HEAD")
+		active = c.hasGitDirMarker(abortCtx, repoPath, "CHERRY_PICK_HEAD")
 	}
 	if !active {
 		return cause
 	}
-	undone, err := c.RunWrite(ctx, repoPath, op, "--abort")
+	undone, err := c.RunWrite(abortCtx, repoPath, op, "--abort")
 	if err != nil || undone.ExitCode != 0 {
 		return errors.Join(cause, ClassifyGitError(op+" --abort", undone, err))
 	}
