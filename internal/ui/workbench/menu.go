@@ -70,7 +70,12 @@ func ApplyAppMenu(st *state.AppState) {
 				{Role: mygo.RoleQuit},
 			},
 		},
-		{Role: mygo.RoleEditMenu},
+		{Label: t("menu.menus.edit"), Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(),
+			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RolePasteAndMatchStyle}, {Role: mygo.RoleDelete}, {Role: mygo.RoleSelectAll}, mygo.Separator(),
+			{Label: t("menu.undo.action"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, false, nil) }) }},
+			{Label: t("menu.undo.redo"), Disabled: !hasRepo, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { openUndo(st, true, nil) }) }},
+		}},
 		{
 			Label: t("menu.menus.workspace"),
 			Submenu: []*mygo.MenuItem{
@@ -296,6 +301,10 @@ func TitleBarMenus(st *state.AppState) {
 		t := st.Locale.T
 
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+			ui.MenuButton(st.Locale.R("menu.menus.edit"), func(m *ui.Menu) {
+				m.Item(t("menu.undo.action")).Disabled(!hasRepo).OnClick(func() { openUndo(st, false, nil) })
+				m.Item(t("menu.undo.redo")).Disabled(!hasRepo).OnClick(func() { openUndo(st, true, nil) })
+			})
 			ui.MenuButton(st.Locale.R("menu.menus.workspace"), func(m *ui.Menu) {
 				m.Item(t("commits.workspace.createTitle") + "…").OnClick(func() { st.OpenDialog(state.DialogCreateWorkspace) })
 				m.Item(t("menu.workspace.rename.text") + "…").Disabled(!hasWS).OnClick(func() { st.OpenDialog(state.DialogRenameWorkspace) })

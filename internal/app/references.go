@@ -73,7 +73,7 @@ func (a *AppContext) DeleteBranch(ctx context.Context, workspaceID, repoID, name
 	if err != nil {
 		return err
 	}
-	return a.runWithWatcherSuppressed(func() error {
+	return a.recordMutation(ctx, repoPath, "delete branch", "refs/heads/"+name, false, func() error {
 		return a.Git.DeleteBranch(ctx, repoPath, name, force)
 	})
 }
@@ -146,7 +146,7 @@ func (a *AppContext) MergeBranch(ctx context.Context, workspaceID, repoID, branc
 		return gitcli.MergeResult{}, err
 	}
 	var res gitcli.MergeResult
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "merge", "", true, func() error {
 		var mErr error
 		res, mErr = a.Git.MergeBranch(ctx, repoPath, branch, noFF)
 		return mErr
@@ -221,7 +221,7 @@ func (a *AppContext) RebaseBranch(ctx context.Context, workspaceID, repoID, upst
 		return false, err
 	}
 	var paused bool
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "rebase", "", true, func() error {
 		var rErr error
 		paused, rErr = a.Git.RebaseBranch(ctx, repoPath, upstream)
 		return rErr
@@ -251,7 +251,7 @@ func (a *AppContext) ExecuteInteractiveRebase(ctx context.Context, workspaceID, 
 		return false, err
 	}
 	var paused bool
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "rebase", "", true, func() error {
 		var rErr error
 		paused, rErr = a.Git.ExecuteInteractiveRebase(ctx, repoPath, base, todos, "")
 		return rErr
@@ -265,7 +265,7 @@ func (a *AppContext) RebaseContinue(ctx context.Context, workspaceID, repoID str
 		return false, err
 	}
 	var paused bool
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "rebase", "", true, func() error {
 		var rErr error
 		paused, rErr = a.Git.RebaseContinue(ctx, repoPath)
 		return rErr
@@ -289,7 +289,7 @@ func (a *AppContext) RebaseSkip(ctx context.Context, workspaceID, repoID string)
 		return false, err
 	}
 	var paused bool
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "rebase", "", true, func() error {
 		var rErr error
 		paused, rErr = a.Git.RebaseSkip(ctx, repoPath)
 		return rErr
@@ -302,7 +302,7 @@ func (a *AppContext) RevertCommit(ctx context.Context, workspaceID, repoID, oid 
 	if err != nil {
 		return err
 	}
-	return a.runWithWatcherSuppressed(func() error {
+	return a.recordMutation(ctx, repoPath, "revert", "", true, func() error {
 		return a.Git.RevertCommit(ctx, repoPath, oid)
 	})
 }
@@ -312,7 +312,7 @@ func (a *AppContext) CherryPickCommit(ctx context.Context, workspaceID, repoID, 
 	if err != nil {
 		return err
 	}
-	return a.runWithWatcherSuppressed(func() error {
+	return a.recordMutation(ctx, repoPath, "cherry-pick", "", true, func() error {
 		return a.Git.CherryPickCommit(ctx, repoPath, oid)
 	})
 }
@@ -323,7 +323,11 @@ func (a *AppContext) ResetCommit(ctx context.Context, workspaceID, repoID, oid, 
 	if err != nil {
 		return err
 	}
-	return a.runWithWatcherSuppressed(func() error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = "hard"
+	}
+	return a.recordMutation(ctx, repoPath, "reset "+mode, "", mode == "hard", func() error {
 		return a.Git.Reset(ctx, repoPath, oid, mode)
 	})
 }

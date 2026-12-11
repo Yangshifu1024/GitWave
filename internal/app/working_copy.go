@@ -168,7 +168,7 @@ func (a *AppContext) Commit(ctx context.Context, workspaceID, repoID, message st
 		return "", err
 	}
 	var sha string
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "commit", "", false, func() error {
 		var cErr error
 		sha, cErr = a.Git.Commit(ctx, repoPath, message)
 		return cErr
@@ -183,7 +183,7 @@ func (a *AppContext) CommitAt(ctx context.Context, workspaceID, repoID, message 
 		return "", err
 	}
 	var sha string
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "commit", "", false, func() error {
 		var cErr error
 		sha, cErr = a.Git.CommitAt(ctx, repoPath, message, expected)
 		return cErr
@@ -198,7 +198,7 @@ func (a *AppContext) AmendCommit(ctx context.Context, workspaceID, repoID, messa
 		return "", err
 	}
 	var sha string
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "amend", "", false, func() error {
 		var cErr error
 		sha, cErr = a.Git.AmendCommit(ctx, repoPath, message)
 		return cErr
@@ -213,7 +213,7 @@ func (a *AppContext) CreateFixupCommit(ctx context.Context, workspaceID, repoID,
 		return "", err
 	}
 	var sha string
-	err = a.runWithWatcherSuppressed(func() error {
+	err = a.recordMutation(ctx, repoPath, "commit", "", false, func() error {
 		var cErr error
 		sha, cErr = a.Git.CreateFixupCommit(ctx, repoPath, targetSHA)
 		return cErr

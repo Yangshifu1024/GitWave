@@ -36,11 +36,14 @@ type AppContext struct {
 
 	lifetime    context.Context
 	cancel      context.CancelFunc
-	logCloser   io.Closer
-	stateDir    string
-	aiPreviews  *PreviewStore
-	syncCancels *SyncCancelRegistry
-	closeOnce   sync.Once
+	undoLocks      *gitcli.RepoLocker
+	undoObserverMu sync.RWMutex
+	undoObserver   func(string, RefChange)
+	logCloser      io.Closer
+	stateDir       string
+	aiPreviews     *PreviewStore
+	syncCancels    *SyncCancelRegistry
+	closeOnce      sync.Once
 }
 
 // Options configures AppContext construction.
@@ -110,6 +113,7 @@ func NewAppContext(opts Options) (*AppContext, error) {
 	lifetime, cancel := context.WithCancel(context.Background())
 	ctx := &AppContext{
 		lifetime: lifetime, cancel: cancel,
+		undoLocks:   gitcli.NewRepoLocker(),
 		Workspaces:  opts.Workspaces,
 		Settings:    opts.Settings,
 		Git:         gitCli,

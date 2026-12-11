@@ -1,0 +1,156 @@
+package app_test
+
+import (
+	"context"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli/askpass"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Interactive rebase invokes the test binary as GitWave's sequence editor.
+func TestMain(m *testing.M) {
+	if handled, code := askpass.DispatchInternalMode(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
+
+func TestUndoRecordedOperations(t *testing.T) {
+	for _, op := range []string{"commit", "amend", "reset soft", "reset mixed", "reset hard", "rebase", "interactive rebase", "merge", "cherry-pick", "revert", "delete branch"} {
+		t.Run(op, func(t *testing.T) {
+			a := setupTestApp(t)
+			ctx := context.Background()
+			ws, e := a.CreateWorkspace(ctx, "undo")
+			if e != nil {
+				t.Fatal(e)
+			}
+			dir := t.TempDir()
+			repo, e := a.InitRepo(ctx, ws.ID, dir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			run := func(args ...string) { runGit(t, dir, args...) }
+			read := func(ref string) string {
+				out, e := exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", ref).Output()
+				if e != nil {
+					return ""
+				}
+				return strings.TrimSpace(string(out))
+			}
+			write := func(name string) {
+				if e := os.WriteFile(filepath.Join(dir, name), []byte(name), 0600); e != nil {
+					t.Fatal(e)
+				}
+				run("add", name)
+			}
+			run("config", "user.name", "Undo Test")
+			run("config", "user.email", "undo@example.invalid")
+			run("symbolic-ref", "HEAD", "refs/heads/main")
+			write("base")
+			run("commit", "-m", "base")
+			run("switch", "-c", "side")
+			write("side")
+			run("commit", "-m", "side")
+			side := read("HEAD")
+			run("switch", "main")
+			write("main")
+			run("commit", "-m", "main")
+			target := "refs/heads/main"
+			if op == "delete branch" {
+				target = "refs/heads/side"
+			}
+			before := read(target)
+			if _, e := a.PreviewUndo(ctx, ws.ID, repo.ID, false); e == nil {
+				t.Fatal("external operations entered the journal")
+			}
+			switch op {
+			case "commit":
+				write("new")
+				_, e = a.Commit(ctx, ws.ID, repo.ID, "new")
+			case "amend":
+				_, e = a.AmendCommit(ctx, ws.ID, repo.ID, "updated")
+			case "reset soft", "reset mixed", "reset hard":
+				e = a.ResetCommit(ctx, ws.ID, repo.ID, read("HEAD^"), strings.TrimPrefix(op, "reset "))
+			case "rebase":
+				_, e = a.RebaseBranch(ctx, ws.ID, repo.ID, "side")
+			case "interactive rebase":
+				base := read("HEAD^")
+				todos, err := a.PlanInteractiveRebase(ctx, ws.ID, repo.ID, base)
+				if err != nil || len(todos) != 1 {
+					t.Fatalf("plan: %v %v", todos, err)
+				}
+				msg := "rewritten"
+				todos[0].Action = gitcli.IRebaseReword
+				todos[0].NewMessage = &msg
+				_, e = a.ExecuteInteractiveRebase(ctx, ws.ID, repo.ID, base, todos)
+			case "merge":
+				_, e = a.MergeBranch(ctx, ws.ID, repo.ID, "side", true)
+			case "cherry-pick":
+				e = a.CherryPickCommit(ctx, ws.ID, repo.ID, side)
+			case "revert":
+				e = a.RevertCommit(ctx, ws.ID, repo.ID, before)
+			case "delete branch":
+				e = a.DeleteBranch(ctx, ws.ID, repo.ID, "side", true)
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			after := read(target)
+			if after == before {
+				t.Fatal("operation did not change target")
+			}
+			preview, e := a.PreviewUndo(ctx, ws.ID, repo.ID, false)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if preview.Change.Ref != target || preview.Change.Before != after || preview.Change.After != before {
+				t.Fatalf("wrong preview: %+v", preview)
+			}
+			if op == "merge" {
+				run("update-ref", "refs/remotes/origin/main", after)
+				if e = a.ApplyUndo(ctx, ws.ID, repo.ID, preview); e == nil {
+					t.Fatal("remote change bypassed warning")
+				}
+				preview, e = a.PreviewUndo(ctx, ws.ID, repo.ID, false)
+				if e != nil || !preview.Published {
+					t.Fatal("missing published warning", e)
+				}
+				dirty := filepath.Join(dir, "local-only")
+				if e := os.WriteFile(dirty, []byte("keep"), 0600); e != nil {
+					t.Fatal(e)
+				}
+				if e = a.ApplyUndo(ctx, ws.ID, repo.ID, preview); e == nil {
+					t.Fatal("dirty checkout allowed")
+				}
+				if e = os.Remove(dirty); e != nil {
+					t.Fatal(e)
+				}
+				run("update-ref", "refs/heads/main", before, after)
+				if e = a.ApplyUndo(ctx, ws.ID, repo.ID, preview); e == nil {
+					t.Fatal("stale preview applied")
+				}
+				run("update-ref", "refs/heads/main", after, before)
+			}
+			if e = a.ApplyUndo(ctx, ws.ID, repo.ID, preview); e != nil || read(target) != before {
+				t.Fatal("undo", e, read(target))
+			}
+			if preview.Change.Checkout {
+				out, e := exec.Command("git", "-C", dir, "status", "--porcelain").Output()
+				if e != nil || len(out) > 0 {
+					t.Fatalf("dirty after undo: %s, %v", out, e)
+				}
+			}
+			redo, e := a.PreviewUndo(ctx, ws.ID, repo.ID, true)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if e = a.ApplyUndo(ctx, ws.ID, repo.ID, redo); e != nil || read(target) != after {
+				t.Fatal("redo", e, read(target))
+			}
+		})
+	}
+}
