@@ -3,6 +3,7 @@ package gitcli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -124,7 +125,16 @@ func (c *GitClient) DeleteBranch(ctx context.Context, repoPath, name string, for
 	}
 	res, err := c.RunWrite(ctx, repoPath, "-c", "core.abbrev=no", "branch", flag, "--", name)
 	if err != nil || res.ExitCode != 0 {
-		return ClassifyGitError("branch", res, err)
+		classified := ClassifyGitError("branch", res, err)
+		var appErr *domain.AppError
+		if errors.As(classified, &appErr) && appErr.Code == errcodes.GitBranchDeleteNotMerged && !hasNonEmptyErrorParam(appErr.Params, "name") {
+			return domain.NewProtocolErrorWith(
+				errcodes.GitBranchDeleteNotMerged,
+				appErr.Message,
+				domain.ErrorParam{Key: "name", Value: name},
+			).WithCause(appErr.Cause)
+		}
+		return classified
 	}
 	if action, ok := ctx.Value(undoActionKey{}).(*undoAction); ok {
 		prefix := "Deleted branch " + name + " (was "
@@ -268,4 +278,13 @@ func (c *GitClient) currentBranchName(ctx context.Context, repoPath string) (str
 	}
 	name := strings.TrimSpace(string(res.Stdout))
 	return name, name != ""
+}
+
+func hasNonEmptyErrorParam(params []domain.ErrorParam, key string) bool {
+	for _, p := range params {
+		if p.Key == key && p.Value != "" {
+			return true
+		}
+	}
+	return false
 }

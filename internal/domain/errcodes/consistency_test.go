@@ -124,8 +124,8 @@ func TestLocaleParityAndErrorCodeAlignment(t *testing.T) {
 	}
 
 	declared := errcodes.AllCodes()
-	if len(declared) != 264 {
-		t.Fatalf("expected 264 declared error codes, got %d", len(declared))
+	if len(declared) != 265 {
+		t.Fatalf("expected 265 declared error codes, got %d", len(declared))
 	}
 	declaredSet := make(map[string]struct{}, len(declared))
 	for _, code := range declared {

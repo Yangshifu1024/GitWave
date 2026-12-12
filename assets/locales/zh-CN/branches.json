@@ -74,8 +74,16 @@
       "confirmLocal": "删除本地分支 {{name}}？",
       "branchLabel": "分支",
       "alsoDeleteRemote": "同时删除对应的远程分支",
+      "alsoDeleteRemoteTarget": "同时删除对应的远程分支（{{remote}}）",
+      "forceDelete": "强制删除（-D）",
+      "forceDeleteWarning": "即使分支包含未合并的提交也会强制删除，未合并提交可能丢失（仍可通过撤销恢复）。",
+      "forceDeleteConfirm": "强制删除",
+      "unmergedTitle": "分支尚未完全合并",
+      "unmergedMessage": "本地分支“{{name}}”包含尚未合并的提交，确定要强制删除吗？",
+      "unmergedMessageWithRemote": "本地分支“{{name}}”包含尚未合并的提交，确定要强制删除并同时删除远程分支“{{remote}}”吗？",
       "deleted": "已删除 {{name}}",
-      "deletedWithRemote": "已删除 {{name}} 及其对应的远程分支"
+      "deletedWithRemote": "已删除 {{name}} 及其对应的远程分支",
+      "deletedLocalRemoteFailed": "已删除本地分支 {{name}}，但删除远程分支失败：{{error}}"
     },
     "deleteRemote": {
       "title": "删除远程分支",

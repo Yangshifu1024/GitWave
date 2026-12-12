@@ -2,6 +2,7 @@ package gitcli_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -398,5 +399,61 @@ func TestKeepConflictDeletionRequiresMissingUnmergedPath(t *testing.T) {
 	}
 	if err := c.KeepConflictDeletion(ctx, dir, rel); err == nil {
 		t.Fatal("accepted a resolved path")
+	}
+}
+
+func TestDeleteUnmergedBranchRequiresForce(t *testing.T) {
+	dir, client := initTestRepo(t)
+	ctx := context.Background()
+
+	_ = os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644)
+	_ = client.StageAll(ctx, dir)
+	baseSHA, err := client.Commit(ctx, dir, "base commit")
+	if err != nil {
+		t.Fatalf("base commit: %v", err)
+	}
+
+	if err := client.CreateBranch(ctx, dir, "feature/unmerged", baseSHA, false); err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	if err := client.CheckoutBranch(ctx, dir, "feature/unmerged", false); err != nil {
+		t.Fatalf("CheckoutBranch feature: %v", err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "feat.txt"), []byte("feat\n"), 0o644)
+	_ = client.StageAll(ctx, dir)
+	if _, err := client.Commit(ctx, dir, "unmerged commit"); err != nil {
+		t.Fatalf("feature commit: %v", err)
+	}
+	if err := client.CheckoutBranch(ctx, dir, "main", false); err != nil {
+		t.Fatalf("CheckoutBranch main: %v", err)
+	}
+
+	err = client.DeleteBranch(ctx, dir, "feature/unmerged", false)
+	assertErrCode(t, err, errcodes.GitBranchDeleteNotMerged)
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) {
+		t.Fatalf("expected *domain.AppError, got %T", err)
+	}
+	foundName := ""
+	for _, p := range appErr.Params {
+		if p.Key == "name" {
+			foundName = p.Value
+		}
+	}
+	if foundName != "feature/unmerged" {
+		t.Fatalf("expected name param feature/unmerged, got %q (%+v)", foundName, appErr.Params)
+	}
+
+	if err := client.DeleteBranch(ctx, dir, "feature/unmerged", true); err != nil {
+		t.Fatalf("force DeleteBranch: %v", err)
+	}
+	branches, err := client.ListBranches(ctx, dir)
+	if err != nil {
+		t.Fatalf("ListBranches: %v", err)
+	}
+	for _, b := range branches {
+		if b.Name == "feature/unmerged" {
+			t.Fatal("expected feature/unmerged to be deleted after force delete")
+		}
 	}
 }

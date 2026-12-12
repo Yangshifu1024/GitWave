@@ -1,6 +1,6 @@
 package errcodes
 
-// Error codes raised by internal/gitcli (153 ported from Rust + 3 Git CLI codes).
+// Error codes raised by internal/gitcli (153 ported from Rust + 4 Git CLI codes).
 const (
 	// GitRaw is raw Git output error text.
 	GitRaw = "git.raw"
@@ -190,6 +190,7 @@ const (
 	GitBranchCreateChanged          = "git.branch.create_changed"
 	GitBranchSelectionRequired      = "git.branch.selection_required"
 	GitBranchDeleteCheckedOut       = "git.branch.delete_checked_out"
+	GitBranchDeleteNotMerged        = "git.branch.delete_not_merged"
 	GitBranchDeleteChanged          = "git.branch.delete_changed"
 	GitBranchDeleteInWorktree       = "git.branch.delete_in_worktree"
 	GitBranchDeleteWorktreeInit     = "git.branch.delete_worktree_initializing"
