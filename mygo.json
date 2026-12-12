@@ -2,7 +2,7 @@
   "name": "GitWave",
   "slug": "gitwave",
   "identifier": "desktop.gitwave.work",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "copyright": "Copyright © 2026 Yangzhenbiao",
   "publisher": "Yangzhenbiao",
   "license": "MIT",
@@ -12,6 +12,7 @@
   "updates": {
     "publicKey": "YIAErPzv4TLahYlPI4KSyWCqm2zQjAbl0XoYzaLsvQ0=",
     "github": "Yangshifu1024/GitWave",
-    "tagPrefix": "v"
+    "tagPrefix": "v",
+    "changelog": "CHANGELOG.md"
   }
 }
