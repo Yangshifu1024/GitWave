@@ -163,6 +163,7 @@
         "create_changed": "The repository changed. Open New Branch again before creating the branch.",
         "selection_required": "Select a local branch.",
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",
+        "delete_not_merged": "Cannot delete branch \"{{name}}\" because it is not fully merged. Use Force Delete to delete it anyway.",
         "delete_changed": "The repository or branch changed. Open Delete Branch again before deleting.",
         "delete_in_worktree": "Cannot delete {{name}} because it is in use in worktree {{worktree}}.",
         "delete_worktree_initializing": "Git is still registering worktree {{worktree}}. Try again after it finishes.",

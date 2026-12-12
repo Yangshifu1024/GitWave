@@ -119,9 +119,47 @@ func ClassifyGitError(op string, res oscommands.Result, runErr error) error {
 			domain.ErrorParam{Key: "error", Value: stderr},
 		)
 	}
+	if op == "branch" && strings.Contains(lower, "is not fully merged") {
+		name := extractNotFullyMergedBranchName(stderr)
+		return domain.NewProtocolErrorWith(
+			errcodes.GitBranchDeleteNotMerged,
+			stderr,
+			domain.ErrorParam{Key: "name", Value: name},
+		)
+	}
 	return domain.NewUnknownErrorWith(
 		errcodes.GitError,
 		stderr,
 		domain.ErrorParam{Key: "error", Value: stderr},
 	)
+}
+
+func extractNotFullyMergedBranchName(stderr string) string {
+	lower := asciiLower(stderr)
+	const marker = "' is not fully merged"
+	end := strings.Index(lower, marker)
+	if end < 0 {
+		return ""
+	}
+	const branchPrefix = "branch '"
+	start := strings.LastIndex(lower[:end], branchPrefix)
+	if start < 0 {
+		return ""
+	}
+	start += len(branchPrefix)
+	if start > end {
+		return ""
+	}
+	return stderr[start:end]
+}
+
+// asciiLower lowercases ASCII letters only so byte offsets stay aligned with s.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }

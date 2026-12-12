@@ -90,6 +90,7 @@ func TestClassifyGitErrorMappings(t *testing.T) {
 		{"push", "Permission denied (publickey).", errcodes.GitPushAuthFailed},
 		{"commit", "nothing to commit, working tree clean", errcodes.GitNothingToCommit},
 		{"diff", "fatal: bad revision 'nope'", errcodes.GitCannotResolveRef},
+		{"branch", "error: the branch 'feature/x' is not fully merged.", errcodes.GitBranchDeleteNotMerged},
 	}
 	for _, tc := range cases {
 		err := gitcli.ClassifyGitError(tc.op, oscommands.Result{
@@ -97,6 +98,22 @@ func TestClassifyGitErrorMappings(t *testing.T) {
 			Stderr:   []byte(tc.stderr),
 		}, nil)
 		assertErrCode(t, err, tc.want)
+	}
+	notMergedErr := gitcli.ClassifyGitError("branch", oscommands.Result{
+		ExitCode: 1,
+		Stderr:   []byte("error: The branch 'topic/unmerged' is not fully merged."),
+	}, nil)
+	assertErrCode(t, notMergedErr, errcodes.GitBranchDeleteNotMerged)
+	if !strings.Contains(notMergedErr.Error(), "topic/unmerged") {
+		t.Fatalf("expected branch name in error, got %v", notMergedErr)
+	}
+	unicodeNotMergedErr := gitcli.ClassifyGitError("branch", oscommands.Result{
+		ExitCode: 1,
+		Stderr:   []byte("error: The branch 'feat/İ-demo' is not fully merged.\nhint: If you are sure you want to delete it, run 'git branch -D feat/İ-demo'."),
+	}, nil)
+	assertErrCode(t, unicodeNotMergedErr, errcodes.GitBranchDeleteNotMerged)
+	if !strings.Contains(unicodeNotMergedErr.Error(), "feat/İ-demo") {
+		t.Fatalf("expected unicode branch name preserved cleanly, got %v", unicodeNotMergedErr)
 	}
 }
 

@@ -2,6 +2,7 @@ package branches
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
@@ -136,6 +138,11 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 	upstreamOpen := ui.NewSignal(false)
 	upstreamBranch := ui.NewSignal("")
 	upstreamRef := ui.NewSignal("")
+	deleteOpen := ui.NewSignal(false)
+	deleteTarget := ui.NewSignal(domain.BranchInfo{})
+	deleteForce := ui.NewSignal(false)
+	deleteAlsoRemote := ui.NewSignal(false)
+	deleteRemoteTarget := ui.NewSignal(remoteBranchTarget{})
 	localOpen := rs.LocalBranchesOpen
 	if localOpen == nil {
 		localOpen = ui.NewSignal(true)
@@ -203,6 +210,49 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 					}
 					st.RefreshActiveRepo()
 				})
+			})
+		})
+	})
+
+	ui.Dialog(deleteOpen, func(panel ui.Element) {
+		panel.Style(s.Width(440), s.Padding(16), s.Gap(10), s.Radius(12))
+		ui.Text(st.Locale.TR("branches.deleteDialog.title")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Text(func() string {
+			return st.Locale.R("branches.deleteDialog.confirmLocal", i18n.P("name", deleteTarget.Get().Name))
+		}).Style(s.FontSize(13))
+		ui.Dynamic(func() {
+			ui.Checkbox(deleteForce, st.Locale.R("branches.deleteDialog.forceDelete"))
+			if rt := deleteRemoteTarget.Get(); rt.FullName != "" {
+				ui.Checkbox(deleteAlsoRemote, st.Locale.R("branches.deleteDialog.alsoDeleteRemoteTarget", i18n.P("remote", rt.FullName)))
+			}
+		})
+		ui.Show(deleteForce, func() {
+			ui.Text(st.Locale.TR("branches.deleteDialog.forceDeleteWarning")).
+				Style(kit.MutedSmall, s.TextColor(s.Palette.Warning))
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button(st.Locale.TR("common.cancel")).OnClick(func() { deleteOpen.Set(false) })
+			ui.PrimaryButton(func() string {
+				if deleteForce.Get() {
+					return st.Locale.R("branches.deleteDialog.forceDeleteConfirm")
+				}
+				return st.Locale.R("branches.delete")
+			}).Style(
+				s.Background(s.Palette.Danger),
+				s.TextColor(s.Palette.AccentText),
+				s.Hover(s.Background(s.Palette.Danger.Alpha(0.88))),
+			).OnClick(func() {
+				target := deleteTarget.Peek()
+				force := deleteForce.Peek()
+				alsoRemote := deleteAlsoRemote.Peek()
+				rt := deleteRemoteTarget.Peek()
+				deleteOpen.Set(false)
+				var remotePtr *remoteBranchTarget
+				if alsoRemote && rt.FullName != "" {
+					cp := rt
+					remotePtr = &cp
+				}
+				deleteBranch(st, target, force, remotePtr)
 			})
 		})
 	})
@@ -309,19 +359,27 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 			if !b.IsCurrent {
 				m.Separator()
 				m.Item(st.Locale.T("branches.delete") + "…").Danger().OnClick(func() {
-					titleKey, messageKey := "branches.deleteDialog.title", "branches.deleteDialog.confirmLocal"
 					if b.Kind == domain.BranchKindRemote {
-						titleKey, messageKey = "branches.deleteRemote.title", "branches.deleteRemote.description"
+						st.OpenConfirm(
+							st.Locale.T("branches.deleteRemote.title"),
+							st.Locale.T("branches.deleteRemote.description", i18n.P("name", b.Name)),
+							st.Locale.T("branches.delete"),
+							true,
+							func() {
+								deleteBranch(st, b, false, nil)
+							},
+						)
+						return
 					}
-					st.OpenConfirm(
-						st.Locale.T(titleKey),
-						st.Locale.T(messageKey, i18n.P("name", b.Name)),
-						st.Locale.T("branches.delete"),
-						true,
-						func() {
-							deleteBranch(st, b)
-						},
-					)
+					rt, ok := resolveCorrespondingRemoteBranch(b, rs.Branches.Peek(), rs.Remotes.Peek())
+					if !ok {
+						rt = remoteBranchTarget{}
+					}
+					deleteTarget.Set(b)
+					deleteForce.Set(false)
+					deleteAlsoRemote.Set(false)
+					deleteRemoteTarget.Set(rt)
+					deleteOpen.Set(true)
 				})
 			}
 		})
@@ -591,23 +649,174 @@ func rebaseOnto(st *state.AppState, upstream string) {
 	})
 }
 
-func deleteBranch(st *state.AppState, b domain.BranchInfo) {
+type remoteBranchTarget struct {
+	FullName   string
+	Remote     string
+	BranchName string
+}
+
+type deleteBranchOutcome struct {
+	localDeleted  bool
+	remoteDeleted bool
+}
+
+func splitRemoteBranch(fullName string, remotes []gitcli.RemoteInfo) (remote, branch string, ok bool) {
+	bestRemote := ""
+	for _, r := range remotes {
+		if r.Name == "" {
+			continue
+		}
+		prefix := r.Name + "/"
+		if strings.HasPrefix(fullName, prefix) && len(fullName) > len(prefix) && len(r.Name) > len(bestRemote) {
+			bestRemote = r.Name
+		}
+	}
+	if bestRemote != "" {
+		return bestRemote, strings.TrimPrefix(fullName, bestRemote+"/"), true
+	}
+	rem, br, cutOK := strings.Cut(fullName, "/")
+	if !cutOK || rem == "" || br == "" {
+		return "", "", false
+	}
+	return rem, br, true
+}
+
+func resolveCorrespondingRemoteBranch(local domain.BranchInfo, allBranches []domain.BranchInfo, remotes []gitcli.RemoteInfo) (remoteBranchTarget, bool) {
+	remoteRefs := make(map[string]struct{})
+	var remoteList []domain.BranchInfo
+	for _, b := range allBranches {
+		if b.Kind == domain.BranchKindRemote {
+			remoteRefs[b.Name] = struct{}{}
+			remoteList = append(remoteList, b)
+		}
+	}
+	if local.Upstream != nil {
+		up := strings.TrimSpace(*local.Upstream)
+		if _, exists := remoteRefs[up]; exists {
+			if rem, br, ok := splitRemoteBranch(up, remotes); ok {
+				return remoteBranchTarget{FullName: up, Remote: rem, BranchName: br}, true
+			}
+		}
+	}
+	var candidates []remoteBranchTarget
+	for _, rb := range remoteList {
+		rem, br, ok := splitRemoteBranch(rb.Name, remotes)
+		if !ok || br != local.Name {
+			continue
+		}
+		cand := remoteBranchTarget{FullName: rb.Name, Remote: rem, BranchName: br}
+		if rem == "origin" {
+			return cand, true
+		}
+		candidates = append(candidates, cand)
+	}
+	if len(candidates) == 1 {
+		return candidates[0], true
+	}
+	return remoteBranchTarget{}, false
+}
+
+func isBranchNotMergedError(err error) bool {
+	var appErr *domain.AppError
+	return errors.As(err, &appErr) && appErr.Code == errcodes.GitBranchDeleteNotMerged
+}
+
+func deleteBranch(st *state.AppState, b domain.BranchInfo, force bool, alsoRemote *remoteBranchTarget) {
 	ws := st.ActiveWorkspace.Peek()
 	repo := st.ActiveRepo()
 	if st.Ctx == nil || ws == nil || repo == nil {
 		return
 	}
-	state.RunTask(st, "branch-del", func(ctx context.Context) (struct{}, error) {
+	deleteBranchForRepo(st, ws.ID, repo.ID, b, force, alsoRemote)
+}
+
+func deleteBranchForRepo(st *state.AppState, wsID, repoID string, b domain.BranchInfo, force bool, alsoRemote *remoteBranchTarget) {
+	if st.Ctx == nil || wsID == "" || repoID == "" {
+		return
+	}
+	var remoteCopy *remoteBranchTarget
+	if alsoRemote != nil && alsoRemote.FullName != "" {
+		cp := *alsoRemote
+		remoteCopy = &cp
+	}
+	remotes := st.RepoState(repoID).Remotes.Peek()
+
+	state.RunTask(st, "branch-del", func(ctx context.Context) (deleteBranchOutcome, error) {
+		var out deleteBranchOutcome
 		if b.Kind == domain.BranchKindRemote {
-			parts := strings.SplitN(b.Name, "/", 2)
-			if len(parts) == 2 {
-				return struct{}{}, st.Ctx.DeleteRemoteBranch(ctx, ws.ID, repo.ID, parts[0], parts[1], st.HandleAskPass)
+			remoteName, branchName, ok := splitRemoteBranch(b.Name, remotes)
+			if !ok {
+				return out, domain.NewProtocolErrorWith(
+					errcodes.GitCannotResolveRef,
+					b.Name,
+					domain.ErrorParam{Key: "ref", Value: b.Name},
+					domain.ErrorParam{Key: "error", Value: b.Name},
+				)
 			}
+			if err := st.Ctx.DeleteRemoteBranch(ctx, wsID, repoID, remoteName, branchName, st.HandleAskPass); err != nil {
+				return out, err
+			}
+			out.remoteDeleted = true
+			return out, nil
 		}
-		return struct{}{}, st.Ctx.DeleteBranch(ctx, ws.ID, repo.ID, b.Name, false)
-	}, func(_ struct{}, err error) {
+		if err := st.Ctx.DeleteBranch(ctx, wsID, repoID, b.Name, force); err != nil {
+			return out, err
+		}
+		out.localDeleted = true
+		if remoteCopy != nil && remoteCopy.Remote != "" && remoteCopy.BranchName != "" {
+			if err := st.Ctx.DeleteRemoteBranch(ctx, wsID, repoID, remoteCopy.Remote, remoteCopy.BranchName, st.HandleAskPass); err != nil {
+				return out, err
+			}
+			out.remoteDeleted = true
+		}
+		return out, nil
+	}, func(out deleteBranchOutcome, err error) {
+		if b.Kind == domain.BranchKindRemote {
+			if err != nil {
+				st.ShowError(err)
+			} else if out.remoteDeleted {
+				st.StatusText.Set(st.Locale.T("branches.deleteRemote.deleted", i18n.P("name", b.Name)))
+			}
+			st.RefreshActiveRepo()
+			return
+		}
 		if err != nil {
-			st.ShowError(err)
+			if !force && !out.localDeleted && isBranchNotMergedError(err) {
+				msg := st.Locale.T("branches.deleteDialog.unmergedMessage", i18n.P("name", b.Name))
+				if remoteCopy != nil {
+					msg = st.Locale.T("branches.deleteDialog.unmergedMessageWithRemote",
+						i18n.P("name", b.Name),
+						i18n.P("remote", remoteCopy.FullName),
+					)
+				}
+				st.OpenConfirm(
+					st.Locale.T("branches.deleteDialog.unmergedTitle"),
+					msg,
+					st.Locale.T("branches.deleteDialog.forceDeleteConfirm"),
+					true,
+					func() {
+						deleteBranchForRepo(st, wsID, repoID, b, true, remoteCopy)
+					},
+				)
+				return
+			}
+			if out.localDeleted {
+				msg := st.Locale.T("branches.deleteDialog.deletedLocalRemoteFailed",
+					i18n.P("name", b.Name),
+					i18n.P("error", st.Locale.TranslateError(err)),
+				)
+				st.ErrorBanner.Set(msg)
+				st.StatusText.Set(msg)
+			} else {
+				st.ShowError(err)
+			}
+			st.RefreshActiveRepo()
+			return
+		}
+		if out.remoteDeleted {
+			st.StatusText.Set(st.Locale.T("branches.deleteDialog.deletedWithRemote", i18n.P("name", b.Name)))
+		} else {
+			st.StatusText.Set(st.Locale.T("branches.deleteDialog.deleted", i18n.P("name", b.Name)))
 		}
 		st.RefreshActiveRepo()
 	})

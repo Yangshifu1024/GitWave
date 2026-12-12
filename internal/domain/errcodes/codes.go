@@ -1,6 +1,6 @@
 package errcodes
 
-// GitCodes lists all Git error code constants (153 ported + 3 CLI codes).
+// GitCodes lists all Git error code constants (153 ported + 4 CLI codes).
 var GitCodes = []string{
 	GitRaw,
 	GitError,
@@ -143,6 +143,7 @@ var GitCodes = []string{
 	GitBranchCreateChanged,
 	GitBranchSelectionRequired,
 	GitBranchDeleteCheckedOut,
+	GitBranchDeleteNotMerged,
 	GitBranchDeleteChanged,
 	GitBranchDeleteInWorktree,
 	GitBranchDeleteWorktreeInit,

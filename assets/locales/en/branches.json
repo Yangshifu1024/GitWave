@@ -74,8 +74,16 @@
       "confirmLocal": "Delete the local branch {{name}}?",
       "branchLabel": "Branch",
       "alsoDeleteRemote": "Also delete corresponding remote branch",
+      "alsoDeleteRemoteTarget": "Also delete corresponding remote branch ({{remote}})",
+      "forceDelete": "Force delete (-D)",
+      "forceDeleteWarning": "Deletes the branch even if it has unmerged commits. Unmerged commits may become unreachable (you can still recover via Undo).",
+      "forceDeleteConfirm": "Force Delete",
+      "unmergedTitle": "Branch Not Fully Merged",
+      "unmergedMessage": "Local branch \"{{name}}\" contains unmerged commits. Force delete it anyway?",
+      "unmergedMessageWithRemote": "Local branch \"{{name}}\" contains unmerged commits. Force delete it and also delete remote branch \"{{remote}}\"?",
       "deleted": "Deleted {{name}}",
-      "deletedWithRemote": "Deleted {{name}} and its remote counterpart"
+      "deletedWithRemote": "Deleted {{name}} and its remote counterpart",
+      "deletedLocalRemoteFailed": "Deleted local branch {{name}}, but failed to delete remote branch: {{error}}"
     },
     "deleteRemote": {
       "title": "Delete Remote Branch",

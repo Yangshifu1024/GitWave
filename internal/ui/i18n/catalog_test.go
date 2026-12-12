@@ -70,6 +70,16 @@ func TestTranslateErrorAndCLINewCodes(t *testing.T) {
 		}
 	}
 
+	notMergedErr := domain.NewProtocolErrorWith(errcodes.GitBranchDeleteNotMerged, "fallback", domain.ErrorParam{Key: "name", Value: "feat/demo"})
+	cat.SetLocale("en")
+	if got := cat.TranslateError(notMergedErr); got == "fallback" || !strings.Contains(got, "feat/demo") {
+		t.Fatalf("expected en translation for GitBranchDeleteNotMerged with branch name, got %q", got)
+	}
+	cat.SetLocale("zh-CN")
+	if got := cat.TranslateError(notMergedErr); got == "fallback" || !strings.Contains(got, "feat/demo") {
+		t.Fatalf("expected zh-CN translation for GitBranchDeleteNotMerged with branch name, got %q", got)
+	}
+
 	unknown := domain.NewUnknownError("custom.not_in_catalog", "exact fallback message")
 	if got := cat.TranslateError(unknown); got != "exact fallback message" {
 		t.Fatalf("expected AppError.Message fallback, got %q", got)

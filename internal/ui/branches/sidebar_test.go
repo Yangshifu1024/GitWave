@@ -2,6 +2,10 @@ package branches
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +15,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+	"github.com/Yangshifu1024/GitWave/internal/storage"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
@@ -198,7 +203,7 @@ func TestSidebarDeleteConfirmationMatchesBranchKindHeadless(t *testing.T) {
 			rs := st.RepoState("repo-1")
 			rs.Branches.Set([]domain.BranchInfo{{Name: tc.branch, Kind: tc.kind}})
 			newBranchOpen, newFromSHA := ui.NewSignal(false), ui.NewSignal("")
-			tt := ui.NewTester(func() { SidebarList(st, rs, newBranchOpen, newFromSHA) }, 360, 480)
+			tt := ui.NewTester(func() { SidebarList(st, rs, newBranchOpen, newFromSHA) }, 480, 560)
 			t.Cleanup(tt.Close)
 			row := tc.branch
 			if tc.kind == domain.BranchKindRemote {
@@ -213,12 +218,49 @@ func TestSidebarDeleteConfirmationMatchesBranchKindHeadless(t *testing.T) {
 			if err := tt.ChooseMenuItem(locale.T("branches.delete") + "…"); err != nil {
 				t.Fatal(err)
 			}
-			got := st.Confirm.Peek()
-			if st.ActiveDialog.Peek() != state.DialogConfirm || got == nil || !got.Destructive {
-				t.Fatal("expected a destructive confirmation dialog")
+			tt.Frame()
+
+			if tc.kind == domain.BranchKindRemote {
+				got := st.Confirm.Peek()
+				if st.ActiveDialog.Peek() != state.DialogConfirm || got == nil || !got.Destructive {
+					t.Fatal("expected a destructive confirmation dialog for remote branch")
+				}
+				if got.Title != tc.title || got.Message != tc.message {
+					t.Errorf("confirmation = %q / %q, want %q / %q", got.Title, got.Message, tc.title, tc.message)
+				}
+				return
 			}
-			if got.Title != tc.title || got.Message != tc.message {
-				t.Errorf("confirmation = %q / %q, want %q / %q", got.Title, got.Message, tc.title, tc.message)
+
+			if st.ActiveDialog.Peek() != state.DialogNone || st.Confirm.Peek() != nil {
+				t.Fatalf("expected dedicated local branch delete dialog instead of AlertDialog, active=%q", st.ActiveDialog.Peek())
+			}
+			for _, wantText := range []string{tc.title, tc.message, locale.T("branches.deleteDialog.forceDelete"), locale.T("branches.delete")} {
+				if !tt.HasText(wantText) {
+					t.Fatalf("expected text %q in local delete dialog, texts=%q", wantText, tt.Texts())
+				}
+			}
+			if tt.HasText(locale.T("branches.deleteDialog.forceDeleteWarning")) {
+				t.Fatalf("did not expect force warning before checking force delete, texts=%q", tt.Texts())
+			}
+			if tt.HasExactText(locale.T("branches.deleteDialog.forceDeleteConfirm")) {
+				t.Fatalf("did not expect Force Delete confirm label before checking force delete, texts=%q", tt.Texts())
+			}
+
+			if err := tt.Click(locale.T("branches.deleteDialog.forceDelete")); err != nil {
+				t.Fatalf("click force delete checkbox: %v", err)
+			}
+			tt.Frame()
+			if !tt.HasText(locale.T("branches.deleteDialog.forceDeleteWarning")) {
+				t.Fatalf("expected force warning after checking force delete, texts=%q", tt.Texts())
+			}
+			if !tt.HasExactText(locale.T("branches.deleteDialog.forceDeleteConfirm")) {
+				t.Fatalf("expected Force Delete button label after checking force delete, texts=%q", tt.Texts())
+			}
+			if u := tt.Untracked(); len(u) > 0 {
+				t.Errorf("untracked signal reads: %v", u)
+			}
+			if ow := tt.OwnedWrites(); len(ow) > 0 {
+				t.Errorf("owned signal writes: %v", ow)
 			}
 		})
 	}
@@ -400,5 +442,318 @@ func TestSyncMutualExclusionAndCancelSyncState(t *testing.T) {
 	time.Sleep(40 * time.Millisecond)
 	if lateApplied.Load() {
 		t.Fatal("expected canceled sync completion callback to be discarded")
+	}
+}
+
+func TestResolveCorrespondingRemoteBranch(t *testing.T) {
+	strPtr := func(v string) *string { return &v }
+	remotes := []gitcli.RemoteInfo{{Name: "origin"}, {Name: "fork"}, {Name: "corp/origin"}}
+
+	t.Run("prefers existing configured upstream even when differently named", func(t *testing.T) {
+		all := []domain.BranchInfo{
+			{Name: "topic", Kind: domain.BranchKindLocal, Upstream: strPtr("fork/custom")},
+			{Name: "origin/topic", Kind: domain.BranchKindRemote},
+			{Name: "fork/custom", Kind: domain.BranchKindRemote},
+		}
+		got, ok := resolveCorrespondingRemoteBranch(all[0], all, remotes)
+		if !ok || got.FullName != "fork/custom" || got.Remote != "fork" || got.BranchName != "custom" {
+			t.Fatalf("got %+v ok=%v, want fork/custom", got, ok)
+		}
+	})
+
+	t.Run("falls back to origin when upstream is gone", func(t *testing.T) {
+		all := []domain.BranchInfo{
+			{Name: "topic", Kind: domain.BranchKindLocal, Upstream: strPtr("fork/deleted")},
+			{Name: "origin/topic", Kind: domain.BranchKindRemote},
+			{Name: "fork/topic", Kind: domain.BranchKindRemote},
+		}
+		got, ok := resolveCorrespondingRemoteBranch(all[0], all, remotes)
+		if !ok || got.FullName != "origin/topic" || got.Remote != "origin" || got.BranchName != "topic" {
+			t.Fatalf("got %+v ok=%v, want origin/topic", got, ok)
+		}
+	})
+
+	t.Run("matches single non-origin remote branch", func(t *testing.T) {
+		all := []domain.BranchInfo{
+			{Name: "topic", Kind: domain.BranchKindLocal},
+			{Name: "fork/topic", Kind: domain.BranchKindRemote},
+		}
+		got, ok := resolveCorrespondingRemoteBranch(all[0], all, remotes)
+		if !ok || got.FullName != "fork/topic" || got.Remote != "fork" || got.BranchName != "topic" {
+			t.Fatalf("got %+v ok=%v, want fork/topic", got, ok)
+		}
+	})
+
+	t.Run("returns false when multiple non-origin remotes match ambiguously", func(t *testing.T) {
+		all := []domain.BranchInfo{
+			{Name: "topic", Kind: domain.BranchKindLocal},
+			{Name: "fork/topic", Kind: domain.BranchKindRemote},
+			{Name: "corp/origin/topic", Kind: domain.BranchKindRemote},
+		}
+		if got, ok := resolveCorrespondingRemoteBranch(all[0], all, remotes); ok {
+			t.Fatalf("expected ambiguous match to return false, got %+v", got)
+		}
+	})
+
+	t.Run("supports remote names containing slash", func(t *testing.T) {
+		all := []domain.BranchInfo{
+			{Name: "feat/x", Kind: domain.BranchKindLocal},
+			{Name: "corp/origin/feat/x", Kind: domain.BranchKindRemote},
+		}
+		got, ok := resolveCorrespondingRemoteBranch(all[0], all, remotes)
+		if !ok || got.FullName != "corp/origin/feat/x" || got.Remote != "corp/origin" || got.BranchName != "feat/x" {
+			t.Fatalf("got %+v ok=%v, want corp/origin + feat/x", got, ok)
+		}
+	})
+}
+
+func TestLocalBranchDeleteForceAndRemoteIntegrationHeadless(t *testing.T) {
+	runGit := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	refExists := func(dir, ref string) bool {
+		cmd := exec.Command("git", "-C", dir, "show-ref", "--verify", "--quiet", ref)
+		return cmd.Run() == nil
+	}
+
+	remoteDir := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, filepath.Dir(remoteDir), "init", "--bare", remoteDir)
+
+	workDir := filepath.Join(t.TempDir(), "repo")
+	runGit(t, filepath.Dir(workDir), "init", "-b", "main", workDir)
+	runGit(t, workDir, "config", "user.name", "Tester")
+	runGit(t, workDir, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(workDir, "README.md"), []byte("init\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workDir, "add", "README.md")
+	runGit(t, workDir, "commit", "-m", "initial commit")
+	runGit(t, workDir, "remote", "add", "origin", remoteDir)
+	runGit(t, workDir, "push", "-u", "origin", "main")
+
+	createUnmergedBranch := func(name string, push, extraLocalCommit bool) {
+		t.Helper()
+		runGit(t, workDir, "checkout", "-b", name, "main")
+		file := strings.ReplaceAll(name, "/", "_") + ".txt"
+		if err := os.WriteFile(filepath.Join(workDir, file), []byte(name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, workDir, "add", file)
+		runGit(t, workDir, "commit", "-m", "commit on "+name)
+		if push {
+			runGit(t, workDir, "push", "-u", "origin", name)
+		}
+		if extraLocalCommit {
+			if err := os.WriteFile(filepath.Join(workDir, file), []byte(name+"\nextra\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, workDir, "add", file)
+			runGit(t, workDir, "commit", "-m", "unpushed commit on "+name)
+		}
+		runGit(t, workDir, "checkout", "main")
+	}
+
+	createUnmergedBranch("feature/unmerged", false, false)
+	createUnmergedBranch("feature/both-force", true, true)
+	createUnmergedBranch("feature/both-fallback", true, true)
+	createUnmergedBranch("feature/remote-fail", true, true)
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	appCtx, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appCtx.Close() })
+
+	ctx := context.Background()
+	ws, err := appCtx.CreateWorkspace(ctx, "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos, err := appCtx.AddLocalRepos(ctx, ws.ID, []string{workDir})
+	if err != nil || len(repos) == 0 {
+		t.Fatalf("AddLocalRepos: %v", err)
+	}
+	ws.Repos = repos
+
+	locale := i18n.NewCatalog("en")
+	st := state.NewAppState(appCtx, locale, theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+	posted := make(chan func(), 64)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repos[0].ID)
+
+	rs := st.RepoState(repos[0].ID)
+	branches, err := appCtx.ListBranches(ctx, ws.ID, repos[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remotes, err := appCtx.ListRemotes(ctx, ws.ID, repos[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs.Branches.Set(branches)
+	rs.Remotes.Set(remotes)
+
+	newBranchOpen, newFromSHA := ui.NewSignal(false), ui.NewSignal("")
+	tt := ui.NewTester(func() { SidebarList(st, rs, newBranchOpen, newFromSHA) }, 520, 640)
+	t.Cleanup(tt.Close)
+
+	drainPosted := func() {
+		for {
+			select {
+			case fn := <-posted:
+				fn()
+				tt.Frame()
+			default:
+				return
+			}
+		}
+	}
+	waitFor := func(desc string, cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			drainPosted()
+			tt.Frame()
+			if cond() {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s (errorBanner=%q, status=%q, texts=%q)", desc, st.ErrorBanner.Peek(), st.StatusText.Peek(), tt.Texts())
+	}
+
+	// 1. Unmerged branch with force unchecked -> secondary AlertDialog confirmation -> force deletes local branch.
+	if err := tt.RightClick("unmerged"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Also delete corresponding remote branch") {
+		t.Fatal("did not expect remote branch checkbox when no remote branch exists")
+	}
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatalf("click Delete: %v", err)
+	}
+	waitFor("unmerged secondary confirm", func() bool {
+		return st.ActiveDialog.Peek() == state.DialogConfirm && st.Confirm.Peek() != nil
+	})
+	if st.ErrorBanner.Peek() != "" {
+		t.Fatalf("expected no error banner on unmerged branch prompt, got %q", st.ErrorBanner.Peek())
+	}
+	confirmReq := st.Confirm.Peek()
+	if !confirmReq.Destructive || confirmReq.Title != locale.T("branches.deleteDialog.unmergedTitle") {
+		t.Fatalf("unexpected confirm dialog: %+v", confirmReq)
+	}
+	st.Confirm.Set(nil)
+	st.CloseDialog()
+	confirmReq.OnConfirm()
+	waitFor("feature/unmerged deleted locally", func() bool {
+		return !refExists(workDir, "refs/heads/feature/unmerged")
+	})
+
+	// 2. Unmerged branch with force checked + also delete remote checked -> deletes both local and remote.
+	if err := tt.RightClick("both-force"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(locale.T("branches.deleteDialog.forceDelete")); err != nil {
+		t.Fatalf("check force delete: %v", err)
+	}
+	remoteLabel := locale.T("branches.deleteDialog.alsoDeleteRemoteTarget", i18n.P("remote", "origin/feature/both-force"))
+	if err := tt.Click(remoteLabel); err != nil {
+		t.Fatalf("check also delete remote %q: %v", remoteLabel, err)
+	}
+	tt.Frame()
+	if err := tt.Click(locale.T("branches.deleteDialog.forceDeleteConfirm")); err != nil {
+		t.Fatalf("click Force Delete: %v", err)
+	}
+	waitFor("feature/both-force deleted locally and remotely", func() bool {
+		return !refExists(workDir, "refs/heads/feature/both-force") && !refExists(remoteDir, "refs/heads/feature/both-force")
+	})
+
+	// 3. Unmerged branch with force unchecked + also delete remote checked ->
+	// first attempt fails locally and keeps remote intact, secondary confirm mentions remote, confirming deletes both.
+	if err := tt.RightClick("both-fallback"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	remoteFallbackLabel := locale.T("branches.deleteDialog.alsoDeleteRemoteTarget", i18n.P("remote", "origin/feature/both-fallback"))
+	if err := tt.Click(remoteFallbackLabel); err != nil {
+		t.Fatalf("check also delete remote %q: %v", remoteFallbackLabel, err)
+	}
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatalf("click Delete: %v", err)
+	}
+	waitFor("unmerged secondary confirm with remote", func() bool {
+		return st.ActiveDialog.Peek() == state.DialogConfirm && st.Confirm.Peek() != nil
+	})
+	if st.ErrorBanner.Peek() != "" {
+		t.Fatalf("expected no error banner, got %q", st.ErrorBanner.Peek())
+	}
+	if !refExists(remoteDir, "refs/heads/feature/both-fallback") {
+		t.Fatal("expected remote branch to remain intact before secondary confirm")
+	}
+	confirmWithRemote := st.Confirm.Peek()
+	if !strings.Contains(confirmWithRemote.Message, "origin/feature/both-fallback") {
+		t.Fatalf("expected secondary confirm message to mention remote branch, got %q", confirmWithRemote.Message)
+	}
+	st.Confirm.Set(nil)
+	st.CloseDialog()
+	confirmWithRemote.OnConfirm()
+	waitFor("feature/both-fallback deleted locally and remotely", func() bool {
+		return !refExists(workDir, "refs/heads/feature/both-fallback") && !refExists(remoteDir, "refs/heads/feature/both-fallback")
+	})
+
+	// 4. Local force delete succeeds while remote delete fails -> local branch is deleted and partial failure is reported.
+	runGit(t, workDir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing-remote.git"))
+	if err := tt.RightClick("remote-fail"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(locale.T("branches.deleteDialog.forceDelete")); err != nil {
+		t.Fatalf("check force delete: %v", err)
+	}
+	remoteFailLabel := locale.T("branches.deleteDialog.alsoDeleteRemoteTarget", i18n.P("remote", "origin/feature/remote-fail"))
+	if err := tt.Click(remoteFailLabel); err != nil {
+		t.Fatalf("check also delete remote %q: %v", remoteFailLabel, err)
+	}
+	tt.Frame()
+	if err := tt.Click(locale.T("branches.deleteDialog.forceDeleteConfirm")); err != nil {
+		t.Fatalf("click Force Delete: %v", err)
+	}
+	waitFor("partial failure error banner", func() bool {
+		return !refExists(workDir, "refs/heads/feature/remote-fail") && st.ErrorBanner.Peek() != ""
+	})
+	if !strings.Contains(st.ErrorBanner.Peek(), "feature/remote-fail") {
+		t.Fatalf("expected partial failure banner to name local branch, got %q", st.ErrorBanner.Peek())
 	}
 }
