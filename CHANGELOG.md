@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to GitWave are documented in this file.
+
+## 2.2.1 - 2026-12-12
+
+### Features
+
+- Local branch deletion now supports Force Delete (`-D`), optional deletion of the corresponding remote branch, and a secondary confirmation prompt when a branch is not fully merged. [#424](https://github.com/Yangshifu1024/GitWave/pull/424)
+- Added Undo/Redo for Git reference mutations, commit and file history inspection/comparison, and grouped working copy actions.
+- Built-in auto-updater now displays Markdown release notes, including cross-version history from `CHANGELOG.md`.
+
+### Reliability & Maintenance
+
+- Hardened commit locking (`CommitAt`), signing abort handling, and repository file watcher event budgets.
+- Upgraded MyGo to `v1.0.0-beta.11` (Metal glass rendering optimizations, reduced memory usage without unnecessary WebKit loading, window lifecycle leak fixes, and cross-version updater changelog support) and updated Go dependencies.
+
+## 2.2.0 - 2026-12-10
+
+### Changes
+
+- The Changes toolbar exposes common staging and discard actions, including Discard All. [#372](https://github.com/Yangshifu1024/GitWave/pull/372)
+- History loads pages from one anchored Git walk to keep commit order consistent. Graphs with many lanes fit within the history pane. [#397](https://github.com/Yangshifu1024/GitWave/pull/397) · [#398](https://github.com/Yangshifu1024/GitWave/pull/398)
+
+### Reliability
+
+- Cancel stops repository lock waits and propagates to running Git commands and their child processes. [#390](https://github.com/Yangshifu1024/GitWave/pull/390) · [#393](https://github.com/Yangshifu1024/GitWave/pull/393)
+- A manual fetch can take over from a background fetch, and Cancel targets the current fetch when requests overlap. [#391](https://github.com/Yangshifu1024/GitWave/pull/391)
+- Repository health checks stream large object lists with bounded memory use. [#392](https://github.com/Yangshifu1024/GitWave/pull/392)
+- SQLite WAL and migration waits honor cancellation from callers, and busy states are recognized by SQLite error code. [#394](https://github.com/Yangshifu1024/GitWave/pull/394)
+- Git operations recognize credential errors through wrapped error chains. The branch deletion dialog names the exact remote branch it will delete. [#395](https://github.com/Yangshifu1024/GitWave/pull/395)
+- Switching repositories closes the previous repository's file watcher and keeps change notifications focused on the active repository. [#396](https://github.com/Yangshifu1024/GitWave/pull/396)
+
+## 2.1.0 - 2026-12-08
+
+### Changes
+
+- Redesigned the Settings window and polished workbench history and sidebar UX. [#368](https://github.com/Yangshifu1024/GitWave/pull/368)
+- Relocated the refresh button, added sync loading states, and cleaned up header controls.
+- Restored external tool icons, native About window, dark glass vibrancy, and dialog submit handling.
+- Upgraded MyGo to `v1.0.0-beta.7` and unified the single `main.go` entry point at repository root.
+
+## 2.0.0 - 2026-12-08
+
+- GitWave v2.0.0 built with Go + MyGo.

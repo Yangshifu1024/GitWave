@@ -40,18 +40,82 @@ jobs:
             test "$GITHUB_REF_NAME" = "$tag"
           fi
           previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          changelog_file=$(jq -r '(.updates.changelog // "") | if . == "" then "CHANGELOG.md" else . end' mygo.json)
+          extracted_file=$(mktemp)
+          python3 - "$changelog_file" "$version" > "$extracted_file" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          target = sys.argv[2].removeprefix("v")
+          if not path.is_file():
+              sys.exit(0)
+
+          def heading_version(token: str) -> str:
+              if token.startswith("[") and "]" in token:
+                  token = token[1:token.index("]")]
+              return token.removeprefix("v")
+
+          lines = path.read_text(encoding="utf-8").splitlines()
+          in_section = False
+          fence_char = ""
+          fence_width = 0
+          collected = []
+
+          for line in lines:
+              stripped = line.lstrip(" ")
+              indent = len(line) - len(stripped)
+              if fence_width > 0:
+                  if indent <= 3 and stripped.startswith(fence_char * fence_width) and stripped.strip(fence_char).strip() == "":
+                      fence_width = 0
+                  if in_section:
+                      collected.append(line)
+                  continue
+              if indent <= 3 and (stripped.startswith("```") or stripped.startswith("~~~")):
+                  ch = stripped[0]
+                  cnt = len(stripped) - len(stripped.lstrip(ch))
+                  tail = stripped[cnt:]
+                  if ch != "`" or "`" not in tail:
+                      fence_char, fence_width = ch, cnt
+                  if in_section:
+                      collected.append(line)
+                  continue
+              if line.startswith("## "):
+                  if in_section:
+                      break
+                  fields = line[3:].split()
+                  if fields and heading_version(fields[0]) == target:
+                      in_section = True
+                  continue
+              if in_section:
+                  collected.append(line)
+
+          body = "\n".join(collected).strip()
+          if body:
+              print(body)
+          PY
+          extracted=$(cat "$extracted_file")
+          rm -f "$extracted_file"
+          eof="NOTES_EOF_$(date +%s)_$$"
           {
-            printf 'version=%s\ntag=%s\ncommit=%s\nbuild_time=%s\nnotes<<NOTES_EOF\n' \
-              "$version" "$tag" "$(git rev-parse --short HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "## What's Changed"
-            echo
-            if [[ -n "$previous_tag" ]]; then
-              git log --format='- %h %s' "$previous_tag..HEAD"
-              printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
+            printf 'version=%s\ntag=%s\ncommit=%s\nbuild_time=%s\nnotes<<%s\n' \
+              "$version" "$tag" "$(git rev-parse --short HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$eof"
+            if [[ -n "$extracted" ]]; then
+              printf '%s\n' "$extracted"
+              if [[ -n "$previous_tag" ]] && ! grep -Fq "/compare/${previous_tag}...${tag}" <<<"$extracted"; then
+                printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
+              fi
             else
-              echo "- GitWave $tag built with Go + MyGo"
+              echo "## What's Changed"
+              echo
+              if [[ -n "$previous_tag" ]]; then
+                git log --format='- %h %s' "$previous_tag..HEAD"
+                printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
+              else
+                echo "- GitWave $tag built with Go + MyGo"
+              fi
             fi
-            echo NOTES_EOF
+            echo "$eof"
           } >> "$GITHUB_OUTPUT"
 
   package:
