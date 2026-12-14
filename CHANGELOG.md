@@ -2,6 +2,13 @@
 
 All notable changes to GitWave are documented in this file.
 
+## 2.2.3 - 2026-12-14
+
+### Fixes
+
+- Fixed large image diffs (such as `1920x1080` WebP/PNG assets) collapsing the Side-by-Side split layout, shifting/clipping rendered images, overflowing embedded History/Changes viewports, and bleeding checkerboard tiles over rounded corners. [#428](https://github.com/Yangshifu1024/GitWave/pull/428)
+- Fixed Swipe compare orientation (Old on the left, New on the right) with a crisp vertical split divider and clean `0%`–`100%` scrubbing, and hid inapplicable text-diff controls (`Unified / Side by side`, `Blame`, `Explain`, and duplicate file path) in History and Changes toolbars when viewing images. [#428](https://github.com/Yangshifu1024/GitWave/pull/428)
+
 ## 2.2.2 - 2026-12-14
 
 ### Features
