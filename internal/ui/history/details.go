@@ -191,7 +191,7 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 						BlamePanel(st, rs)
 						return
 					}
-					ui.Column().Style(kit.FillAll).Children(func() {
+					ui.Column().Style(kit.FillAll, s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 						renderHistoryDiffToolbar(st, rs, det, commitDiff)
 						ui.Dynamic(func() {
 							selPath := rs.SelectedCommitFile.Get()
@@ -203,7 +203,7 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 								return
 							}
 							if imagediff.IsImagePath(selPath) {
-								imagediff.Render(imgView, st.Locale)
+								imagediff.RenderWithOptions(imgView, st.Locale, imagediff.RenderOptions{HidePath: true})
 								return
 							}
 							summary := commitDiff.Get()
@@ -223,7 +223,7 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 				})
 			}
 
-			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.SplitPercent(st.Layout.HistoryFilesPct, filesPane, rightPane).
 					Reset(24).
 					Limits(ui.SplitLimits{FirstMin: 180, SecondMin: 300}).
@@ -410,6 +410,10 @@ func renderHistoryDiffToolbar(st *state.AppState, rs *state.RepoUIState, det *do
 		rs.SplitDiff.Set(m == 1)
 	})
 
+	isImage := func() bool {
+		return imagediff.IsImagePath(rs.SelectedCommitFile.Get())
+	}
+
 	ui.Row().Style(
 		s.Height(40),
 		s.Width(s.Fill),
@@ -423,11 +427,12 @@ func renderHistoryDiffToolbar(st *state.AppState, rs *state.RepoUIState, det *do
 				return p
 			}
 			return st.Locale.R("app.workbench.displayDiff")
-		}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1))
+		}).Tooltip(func() string { return rs.SelectedCommitFile.Get() }).
+			Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 
 		ui.Dynamic(func() {
 			p := rs.SelectedCommitFile.Get()
-			if p == "" {
+			if p == "" || imagediff.IsImagePath(p) {
 				return
 			}
 			for _, f := range det.Files {
@@ -441,14 +446,18 @@ func renderHistoryDiffToolbar(st *state.AppState, rs *state.RepoUIState, det *do
 			_ = commitDiff
 		})
 
-		ui.Button(st.Locale.TR("diff.file.blame")).Disabled(func() bool { return rs.SelectedCommitFile.Get() == "" }).OnClick(func() {
-			if ws := st.ActiveWorkspace.Peek(); ws != nil && rs.SelectedCommitFile.Peek() != "" {
-				st.LoadBlame(ws.ID, rs.RepoID, rs.SelectedCommitFile.Peek())
-			}
-		})
+		ui.Show(func() bool { return !isImage() }, func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button(st.Locale.TR("diff.file.blame")).Disabled(func() bool { return rs.SelectedCommitFile.Get() == "" }).OnClick(func() {
+					if ws := st.ActiveWorkspace.Peek(); ws != nil && rs.SelectedCommitFile.Peek() != "" {
+						st.LoadBlame(ws.ID, rs.RepoID, rs.SelectedCommitFile.Peek())
+					}
+				})
 
-		ui.Dynamic(func() {
-			ui.Segmented(layoutMode, st.Locale.R("app.workbench.unified"), st.Locale.R("app.workbench.sideBySide"))
+				ui.Dynamic(func() {
+					ui.Segmented(layoutMode, st.Locale.R("app.workbench.unified"), st.Locale.R("app.workbench.sideBySide"))
+				})
+			})
 		})
 	})
 }

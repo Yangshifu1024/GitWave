@@ -1,9 +1,14 @@
 package changes
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -734,6 +739,236 @@ func TestChangesViewWebPImageDiffHeadless(t *testing.T) {
 	waitForText("4x3 → 6x4")
 	if tt.HasText("Unable to display this image") {
 		t.Fatalf("unexpected decode error in renamed staged WebP diff, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestChangesImageDiffLayoutAndToolbarHeadless(t *testing.T) {
+	makePNG := func(w, h int, c color.RGBA) []byte {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatalf("encode png: %v", err)
+		}
+		return buf.Bytes()
+	}
+
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "main.go")
+	git("commit", "-m", "chore: initial commit")
+
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nfunc hi() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const imgRelPath = "apps/client/public/assets/ui/character_bg.png"
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(imgRelPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, imgRelPath), makePNG(1920, 1080, color.RGBA{R: 255, G: 0, B: 255, A: 255}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	a, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx := context.Background()
+	ws, err := a.CreateWorkspace(ctx, "ChangesLayout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Repos, err = a.AddLocalRepos(ctx, ws.ID, []string{dir})
+	if err != nil || len(ws.Repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	repoID := ws.Repos[0].ID
+
+	st := state.NewAppState(a, nil, nil)
+	posted := make(chan func(), 64)
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+	st.SetPostFunc(func(fn func()) {
+		select {
+		case posted <- fn:
+		case <-doneCh:
+		}
+	})
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repoID)
+
+	rs := st.RepoState(repoID)
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: repoID,
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: imgRelPath, Kind: domain.FileStatusKindAdded, Staged: false},
+			{Path: "main.go", Kind: domain.FileStatusKindModified, Staged: false},
+		},
+	})
+	rs.SelectedFile.Set(imgRelPath)
+	rs.SelectedFileStaged.Set(false)
+
+	tt := ui.NewTester(func() { View(st, nil) }, 1000, 640)
+	t.Cleanup(tt.Close)
+
+	waitForText := func(want string) {
+		t.Helper()
+		dl := time.After(10 * time.Second)
+		for !tt.HasText(want) {
+			select {
+			case fn := <-posted:
+				fn()
+				tt.Frame()
+			case <-dl:
+				t.Fatalf("timed out waiting for %q; texts=%q", want, tt.Texts())
+			}
+		}
+	}
+
+	waitForText("0x0 → 1920x1080")
+	waitForText("1920x1080 (")
+
+	// Toolbar hides text-diff controls and avoids duplicating file path inside imagediff.
+	for _, unexpected := range []string{"Unified", "Side by side", "Blame", "Explain"} {
+		if tt.HasText(unexpected) {
+			t.Fatalf("expected toolbar to hide %q for image file, texts=%q", unexpected, tt.Texts())
+		}
+	}
+	pathCount := 0
+	for _, txt := range tt.Texts() {
+		if txt == imgRelPath {
+			pathCount++
+		}
+	}
+	if pathCount > 1 {
+		t.Fatalf("expected full image path not duplicated across toolbar and imagediff, got %d in %q", pathCount, tt.Texts())
+	}
+
+	findExactContaining := func(substr string) ui.Rect {
+		t.Helper()
+		for _, txt := range tt.Texts() {
+			if strings.Contains(txt, substr) {
+				if r, ok := tt.Find(txt); ok {
+					return r
+				}
+			}
+		}
+		t.Fatalf("missing text containing %q in %q", substr, tt.Texts())
+		return ui.Rect{}
+	}
+
+	assertGeometryAt := func(vpW, vpH int) {
+		t.Helper()
+		oldR, ok1 := tt.Find("Old")
+		newR, ok2 := tt.Find("New")
+		if !ok1 || !ok2 {
+			t.Fatalf("missing Old/New panel headers at %dx%d, texts=%q", vpW, vpH, tt.Texts())
+		}
+		if oldR.H >= 30 || newR.H >= 30 {
+			t.Fatalf("panel header wrapped at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		if math.Abs(float64(oldR.Y-newR.Y)) > 4 {
+			t.Fatalf("panel headers misaligned at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		if newR.X <= oldR.X+oldR.W {
+			t.Fatalf("panels collapsed horizontally at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		metaR := findExactContaining("1920x1080 (")
+		if metaR.H >= 30 || metaR.X+metaR.W > float32(vpW) {
+			t.Fatalf("right metadata overflowed at %dx%d: meta=%+v", vpW, vpH, metaR)
+		}
+
+		img := tt.Image()
+		b := img.Bounds()
+		var (
+			pxRect image.Rectangle
+			count  int
+		)
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			rowOff := (y - b.Min.Y) * img.Stride
+			for x := b.Min.X; x < b.Max.X; x++ {
+				off := rowOff + (x-b.Min.X)*4
+				r, g, bl, al := img.Pix[off], img.Pix[off+1], img.Pix[off+2], img.Pix[off+3]
+				if r > 210 && g < 45 && bl > 210 && al > 220 {
+					if count == 0 {
+						pxRect = image.Rect(x, y, x+1, y+1)
+					} else {
+						pxRect = pxRect.Union(image.Rect(x, y, x+1, y+1))
+					}
+					count++
+				}
+			}
+		}
+		if count < 4000 {
+			t.Fatalf("expected scaled magenta image in right panel at %dx%d, got count=%d rect=%v", vpW, vpH, count, pxRect)
+		}
+		if pxRect.Min.X < int(newR.X)-10 || pxRect.Max.X > vpW-12 {
+			t.Fatalf("image out of right panel bounds at %dx%d: px=%v newHdr=%+v", vpW, vpH, pxRect, newR)
+		}
+		if pxRect.Min.Y <= int(newR.Y) || pxRect.Max.Y > vpH-12 {
+			t.Fatalf("image clipped past toolbar or bottom viewport at %dx%d: px=%v newHdr=%+v", vpW, vpH, pxRect, newR)
+		}
+		ratio := float64(pxRect.Dx()) / float64(pxRect.Dy())
+		if math.Abs(ratio-16.0/9.0) > 0.1 {
+			t.Fatalf("aspect ratio distorted at %dx%d: ratio=%.3f rect=%v", vpW, vpH, ratio, pxRect)
+		}
+	}
+
+	assertGeometryAt(1000, 640)
+	tt.Resize(1200, 760)
+	tt.Frame()
+	assertGeometryAt(1200, 760)
+	tt.Resize(760, 480)
+	tt.Frame()
+	assertGeometryAt(760, 480)
+
+	// Switching to a Go text file restores Explain, Blame, Unified, and Side by side controls.
+	rs.SelectedFile.Set("main.go")
+	tt.Frame()
+	for _, want := range []string{"Explain", "Blame", "Unified", "Side by side"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q toolbar control restored for text file, texts=%q", want, tt.Texts())
+		}
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {
