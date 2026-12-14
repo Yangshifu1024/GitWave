@@ -37,7 +37,7 @@ func makeTransparentPNGWithCenter(t *testing.T, w, h, cw, ch int, c color.RGBA) 
 	for y := y0; y < y0+ch; y++ {
 		for x := x0; x < x0+cw; x++ {
 			if x >= 0 && x < w && y >= 0 && y < h {
-				img.SetNRGBA(x, y, color.NRGBA{R: c.R, G: c.G, B: c.B, A: c.A})
+				img.SetNRGBA(x, y, color.NRGBA(c))
 			}
 		}
 	}
