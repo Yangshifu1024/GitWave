@@ -3,7 +3,10 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +19,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli/batch"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
 
@@ -158,6 +162,8 @@ func (s *AppState) SelectRepo(repoID string) {
 		s.CancelTask("history-more:" + prev)
 		old.HistoryLoadingMore.Set(false)
 		s.CancelTask("refresh:" + prev)
+		s.CancelTask("imgdiff:" + prev)
+		s.CancelTask("cimgdiff:" + prev)
 		old.finishRefresh()
 		s.ClearHistorySearch(prev)
 	}
@@ -709,22 +715,85 @@ func (s *AppState) HandleAskPass(ctx context.Context, req gitcli.AskPassRequest)
 	}
 }
 
+// ErrFileTooLarge indicates a file or Git blob exceeded the caller's byte limit.
+var ErrFileTooLarge = errors.New("file exceeds size limit")
+
+// IsFileTooLarge reports whether err represents a worktree or Git blob size limit error.
+func IsFileTooLarge(err error) bool {
+	return errors.Is(err, ErrFileTooLarge) || errors.Is(err, batch.ErrObjectTooLarge)
+}
+
 // ReadWorktreeOrBlob reads file bytes either from working tree ("WORKDIR") or Git revision/index stage.
 func (s *AppState) ReadWorktreeOrBlob(ctx context.Context, workspaceID, repoID, rev, relPath string, maxBytes int64) ([]byte, error) {
+	if s == nil || s.Ctx == nil {
+		return nil, os.ErrInvalid
+	}
 	if rev == "WORKDIR" {
+		if err := gitcli.RejectEscapingSyntax(relPath); err != nil {
+			return nil, err
+		}
 		ws, err := s.Ctx.GetWorkspace(ctx, workspaceID)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range ws.Repos {
 			if r.ID == repoID {
-				return os.ReadFile(filepath.Join(r.Path, filepath.FromSlash(relPath)))
+				return readBoundedWorktreeFile(r.Path, relPath, maxBytes)
 			}
 		}
 		return nil, os.ErrNotExist
 	}
 	data, _, err := s.Ctx.ReadBlobAt(ctx, workspaceID, repoID, rev, relPath, maxBytes)
 	return data, err
+}
+
+func readBoundedWorktreeFile(repoPath, relPath string, maxBytes int64) ([]byte, error) {
+	root, err := os.OpenRoot(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
+	localPath := filepath.FromSlash(relPath)
+	linfo, err := root.Lstat(localPath)
+	if err != nil {
+		return nil, err
+	}
+	if !linfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("worktree entry %q is not a regular file", relPath)
+	}
+
+	f, err := root.Open(localPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("worktree entry %q is not a regular file", relPath)
+	}
+	if maxBytes <= 0 {
+		return io.ReadAll(f)
+	}
+	if info.Size() > maxBytes {
+		return nil, fmt.Errorf("%w: %q exceeds %d bytes", ErrFileTooLarge, relPath, maxBytes)
+	}
+	limit := maxBytes
+	if limit < math.MaxInt64 {
+		limit++
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("%w: %q exceeds %d bytes", ErrFileTooLarge, relPath, maxBytes)
+	}
+	return data, nil
 }
 
 // FormatUnixTimestamp formats a commit unix timestamp via app settings.
