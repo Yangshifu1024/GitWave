@@ -8,10 +8,11 @@ All notable changes to GitWave are documented in this file.
 
 - Image diff now supports static WebP (lossy VP8, lossless VP8L, and alpha transparency) and first-frame previews for animated WebP in Changes and History, with live worktree refresh preserving compare mode and slider state, rename support, and explicit loading, too-large, and error states. [#425](https://github.com/Yangshifu1024/GitWave/pull/425)
 
-### Reliability
+### Reliability & Maintenance
 
 - Fixed working-copy image diffs reading the staged index revision (`:0`) and hardened worktree image reads with root confinement, regular-file checks, and size/pixel limits. [#425](https://github.com/Yangshifu1024/GitWave/pull/425)
 - Serialized repository write operations per repository (`RunMutation`) and isolated remote branch/tag deletions from sync preemption so concurrent Git actions queue cleanly without canceling in-flight Git processes or leaving stale `.git/*.lock` files.
+- Upgraded MyGo to `v1.0.0-beta.13` (update file statement signing `signature2`, macOS display reconnect fixes, Windows D3D11/text rendering fixes, and GPU/layout performance improvements) and updated Go dependencies (`go-keyring` `v0.2.9` and indirect modules).
 
 ## 2.2.1 - 2026-12-12
 
