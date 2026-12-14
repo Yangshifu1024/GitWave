@@ -271,7 +271,7 @@ func Dialog(st *state.AppState) {
 				}).OnClick(func() {
 					sess.Running.Set(true)
 					todos := append([]gitcli.InteractiveRebaseTodo(nil), sess.Items.Peek()...)
-					state.RunTask(st, "irebase-exec", func(ctx context.Context) (bool, error) {
+					state.RunMutation(st, sess.RepoID, func(ctx context.Context) (bool, error) {
 						return st.Ctx.ExecuteInteractiveRebase(ctx, sess.WorkspaceID, sess.RepoID, sess.UpstreamSHA, todos)
 					}, func(paused bool, err error) {
 						sess.Running.Set(false)
@@ -368,7 +368,7 @@ func RebaseBanner(st *state.AppState) {
 			switch op {
 			case app.RepoStateRebasing:
 				ui.PrimaryButton(st.Locale.TR("branches.irebase.continue")).OnClick(func() {
-					state.RunTask(st, "rebase-cont", func(ctx context.Context) (bool, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (bool, error) {
 						return st.Ctx.RebaseContinue(ctx, wsID, repo.ID)
 					}, func(_ bool, err error) {
 						if err != nil {
@@ -378,7 +378,7 @@ func RebaseBanner(st *state.AppState) {
 					})
 				})
 				ui.Button(st.Locale.TR("branches.irebase.skip")).OnClick(func() {
-					state.RunTask(st, "rebase-skip", func(ctx context.Context) (bool, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (bool, error) {
 						return st.Ctx.RebaseSkip(ctx, wsID, repo.ID)
 					}, func(_ bool, err error) {
 						if err != nil {
@@ -388,7 +388,7 @@ func RebaseBanner(st *state.AppState) {
 					})
 				})
 				ui.Button(st.Locale.TR("branches.irebase.abort")).OnClick(func() {
-					state.RunTask(st, "rebase-abort", func(ctx context.Context) (struct{}, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 						return struct{}{}, st.Ctx.RebaseAbort(ctx, wsID, repo.ID)
 					}, func(_ struct{}, err error) {
 						if err != nil {
@@ -399,7 +399,7 @@ func RebaseBanner(st *state.AppState) {
 				})
 			case app.RepoStateMerging:
 				ui.Button(st.Locale.TR("conflicts.abortMerge")).OnClick(func() {
-					state.RunTask(st, "merge-abort", func(ctx context.Context) (struct{}, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 						return struct{}{}, st.Ctx.AbortMerge(ctx, wsID, repo.ID)
 					}, func(_ struct{}, err error) {
 						if err != nil {

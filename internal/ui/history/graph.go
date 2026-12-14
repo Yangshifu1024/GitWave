@@ -467,7 +467,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 		// 3. Checkout Commit
 		m.Item(st.Locale.T("commits.menu.checkoutCommit")).Disabled(it.IsHead || st.Ctx == nil || wsID == "").OnClick(func() {
-			state.RunTask(st, "co-commit", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.CheckoutCommit(ctx, wsID, rs.RepoID, c.SHA, false)
 			}, func(_ struct{}, err error) {
 				if err != nil {
@@ -488,7 +488,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		m.Separator()
 		// 5. Cherry-Pick Commit
 		m.Item(st.Locale.T("commits.menu.cherryPick")).Disabled(st.Ctx == nil || wsID == "").OnClick(func() {
-			state.RunTask(st, "cp-commit", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.CherryPickCommit(ctx, wsID, rs.RepoID, c.SHA)
 			}, func(_ struct{}, err error) {
 				if err != nil {
@@ -505,7 +505,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 				st.Locale.T("commits.action.revert"),
 				false,
 				func() {
-					state.RunTask(st, "rev-commit", func(ctx context.Context) (struct{}, error) {
+					state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 						return struct{}{}, st.Ctx.RevertCommit(ctx, wsID, rs.RepoID, c.SHA)
 					}, func(_ struct{}, err error) {
 						if err != nil {
@@ -526,7 +526,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		}
 		isMerge := len(c.Parents) > 1
 		m.Item(st.Locale.T("commits.menu.createFixup")).Disabled(!hasStaged || isMerge || st.Ctx == nil || wsID == "").OnClick(func() {
-			state.RunTask(st, "fixup-commit", func(ctx context.Context) (string, error) {
+			state.RunMutation(st, rs.RepoID, func(ctx context.Context) (string, error) {
 				return st.Ctx.CreateFixupCommit(ctx, wsID, rs.RepoID, c.SHA)
 			}, func(_ string, err error) {
 				if err != nil {
@@ -650,7 +650,7 @@ func openQuickCreateBranchDialog(st *state.AppState, rs *state.RepoUIState, from
 		st.Locale.T("branches.newBranch.createAndCheckout"),
 		false,
 		func() {
-			state.RunTask(st, "branch-from-commit", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 				if err := st.Ctx.CreateBranch(ctx, ws.ID, rs.RepoID, branchName, fromSHA, false); err != nil {
 					return struct{}{}, err
 				}

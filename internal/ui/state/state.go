@@ -453,6 +453,10 @@ type AppState struct {
 	gens    map[string]uint64
 	cancels map[string]context.CancelFunc
 
+	mutMu      sync.Mutex
+	mutTail    map[string]chan struct{}
+	mutPending map[string]int
+
 	// repoSelectMu serializes SelectRepo persistence so an older switch cannot
 	// write the active repository after a newer selection has been assigned.
 	repoSelectMu sync.Mutex
@@ -508,6 +512,8 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		repoStates:             make(map[string]*RepoUIState),
 		gens:                   make(map[string]uint64),
 		cancels:                make(map[string]context.CancelFunc),
+		mutTail:                make(map[string]chan struct{}),
+		mutPending:             make(map[string]int),
 	}
 }
 
@@ -708,6 +714,109 @@ func RunTask[T any](
 		s.Post(func() {
 			defer s.clearCancel(key, gen)
 			if s.Ctx.Lifetime().Err() != nil || !s.IsCurrentGeneration(key, gen) {
+				return
+			}
+			if apply != nil {
+				apply(val, err)
+			}
+		})
+	}()
+}
+
+func (s *AppState) enqueueMutation(scopeKey string) (<-chan struct{}, chan struct{}) {
+	s.mutMu.Lock()
+	defer s.mutMu.Unlock()
+	if s.mutTail == nil {
+		s.mutTail = make(map[string]chan struct{})
+	}
+	if s.mutPending == nil {
+		s.mutPending = make(map[string]int)
+	}
+	prev := s.mutTail[scopeKey]
+	done := make(chan struct{})
+	s.mutTail[scopeKey] = done
+	s.mutPending[scopeKey]++
+	return prev, done
+}
+
+func (s *AppState) finishMutationQueue(scopeKey string, done chan struct{}) {
+	s.mutMu.Lock()
+	if s.mutTail[scopeKey] == done {
+		delete(s.mutTail, scopeKey)
+	}
+	s.mutMu.Unlock()
+	close(done)
+}
+
+func (s *AppState) decPendingMutation(scopeKey string) {
+	s.mutMu.Lock()
+	if s.mutPending != nil {
+		if n := s.mutPending[scopeKey] - 1; n <= 0 {
+			delete(s.mutPending, scopeKey)
+		} else {
+			s.mutPending[scopeKey] = n
+		}
+	}
+	s.mutMu.Unlock()
+}
+
+// PendingMutations returns the number of queued, in-flight, or awaiting-apply mutations for scopeKey.
+func (s *AppState) PendingMutations(scopeKey string) int {
+	if s == nil {
+		return 0
+	}
+	s.mutMu.Lock()
+	n := s.mutPending[scopeKey]
+	s.mutMu.Unlock()
+	return n
+}
+
+// RunMutation executes repository write work sequentially in FIFO order per scopeKey without
+// canceling earlier in-flight mutations, delivering apply on the UI thread unless the app shuts down.
+func RunMutation[T any](
+	s *AppState,
+	scopeKey string,
+	work func(context.Context) (T, error),
+	apply func(T, error),
+) {
+	if s == nil || work == nil {
+		return
+	}
+	lifetime := s.Ctx.Lifetime()
+	if lifetime.Err() != nil {
+		return
+	}
+	prev, done := s.enqueueMutation(scopeKey)
+	go func() {
+		posted := false
+		defer s.finishMutationQueue(scopeKey, done)
+		defer func() {
+			if !posted {
+				s.decPendingMutation(scopeKey)
+			}
+		}()
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-lifetime.Done():
+				return
+			}
+		}
+		if lifetime.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(lifetime, 2*time.Minute)
+		val, err := func() (T, error) {
+			defer cancel()
+			return work(ctx)
+		}()
+		if lifetime.Err() != nil {
+			return
+		}
+		posted = true
+		s.Post(func() {
+			defer s.decPendingMutation(scopeKey)
+			if lifetime.Err() != nil {
 				return
 			}
 			if apply != nil {

@@ -241,7 +241,7 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 }
 
 func runRepoMutation(st *state.AppState, repoID, key string, fn func(context.Context) error) {
-	state.RunTask(st, key+":"+repoID, func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, fn(ctx)
 	}, func(_ struct{}, err error) {
 		if err != nil {

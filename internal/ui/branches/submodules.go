@@ -46,7 +46,7 @@ func SubmodulesDialog(st *state.AppState) {
 				u := strings.TrimSpace(remoteURL.Peek())
 				p := strings.TrimSpace(relPath.Peek())
 				b := strings.TrimSpace(branch.Peek())
-				state.RunTask(st, "sub-add", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.AddSubmodule(ctx, ws.ID, repo.ID, u, p, b)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -150,7 +150,7 @@ func SubmodulesSidebarSection(st *state.AppState, rs *state.RepoUIState) {
 						p := strings.TrimSpace(addPath.Peek())
 						b := strings.TrimSpace(addBranch.Peek())
 						adding.Set(false)
-						state.RunTask(st, "sub-add-inline", func(ctx context.Context) (struct{}, error) {
+						state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 							return struct{}{}, st.Ctx.AddSubmodule(ctx, ws.ID, rs.RepoID, u, p, b)
 						}, func(_ struct{}, err error) {
 							if err != nil {
@@ -211,7 +211,7 @@ func initSubmodule(st *state.AppState, repoID, name string) {
 	if st.Ctx == nil || ws == nil {
 		return
 	}
-	state.RunTask(st, "sub-init", func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.InitSubmodule(ctx, ws.ID, repoID, name)
 	}, func(_ struct{}, err error) {
 		if err != nil {
@@ -226,7 +226,7 @@ func updateSubmodule(st *state.AppState, repoID, name string, recursive bool) {
 	if st.Ctx == nil || ws == nil {
 		return
 	}
-	state.RunTask(st, "sub-upd", func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.UpdateSubmodule(ctx, ws.ID, repoID, name, recursive)
 	}, func(_ struct{}, err error) {
 		if err != nil {
@@ -247,7 +247,7 @@ func confirmDeinitSubmodule(st *state.AppState, repoID, name string) {
 		st.Locale.T("submodules.actions.deinit"),
 		true,
 		func() {
-			state.RunTask(st, "sub-deinit", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.DeinitSubmodule(ctx, ws.ID, repoID, name, false)
 			}, func(_ struct{}, err error) {
 				if err != nil {

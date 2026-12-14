@@ -386,7 +386,7 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 						if st.Ctx == nil || ws == nil {
 							return
 						}
-						state.RunTask(st, "rebase-cont", func(ctx context.Context) (bool, error) {
+						state.RunMutation(st, rs.RepoID, func(ctx context.Context) (bool, error) {
 							return st.Ctx.RebaseContinue(ctx, ws.ID, rs.RepoID)
 						}, func(_ bool, err error) {
 							if err != nil {

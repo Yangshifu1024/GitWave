@@ -62,7 +62,7 @@ func RemotesDialog(st *state.AppState) {
 					rURL := strings.TrimSpace(fetchURL.Peek())
 					pURL := strings.TrimSpace(pushURL.Peek())
 					isEdit := editingName.Peek() != ""
-					state.RunTask(st, "remote-save", func(ctx context.Context) (struct{}, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 						if isEdit {
 							if err := st.Ctx.SetRemoteURL(ctx, ws.ID, repo.ID, rName, rURL); err != nil {
 								return struct{}{}, err
@@ -175,7 +175,7 @@ func confirmRemoveRemote(st *state.AppState, repoID, remoteName string) {
 		st.Locale.T("common.remove"),
 		true,
 		func() {
-			state.RunTask(st, "remote-del", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.RemoveRemote(ctx, ws.ID, repoID, remoteName)
 			}, func(_ struct{}, err error) {
 				if err != nil {

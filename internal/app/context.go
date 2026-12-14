@@ -261,17 +261,21 @@ type syncRegistration struct {
 	cancel context.CancelFunc
 }
 
-// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push and
-// background fetch operations per (workspaceID, repoID).
+// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push,
+// background fetch operations, and tracked remote mutations per (workspaceID, repoID).
 type SyncCancelRegistry struct {
 	mu      sync.Mutex
 	nextID  uint64
 	cancels map[string]syncRegistration
+	shared  map[string]map[uint64]context.CancelFunc
 	closed  bool
 }
 
 func newSyncCancelRegistry() *SyncCancelRegistry {
-	return &SyncCancelRegistry{cancels: make(map[string]syncRegistration)}
+	return &SyncCancelRegistry{
+		cancels: make(map[string]syncRegistration),
+		shared:  make(map[string]map[uint64]context.CancelFunc),
+	}
 }
 
 func syncKey(workspaceID, repoID string) string {
@@ -289,6 +293,49 @@ func (r *SyncCancelRegistry) TryRegister(workspaceID, repoID string, parent cont
 	return r.register(workspaceID, repoID, parent, false)
 }
 
+// Track registers a non-preemptive operation so CancelAll/Close cancels it and
+// TryRegister skips the busy repository, without preempting or being preempted by
+// primary sync operations.
+func (r *SyncCancelRegistry) Track(workspaceID, repoID string, parent context.Context) (context.Context, func()) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	key := syncKey(workspaceID, repoID)
+
+	r.mu.Lock()
+	if r.closed || parent.Err() != nil {
+		r.mu.Unlock()
+		cancel()
+		return ctx, cancel
+	}
+	if r.shared == nil {
+		r.shared = make(map[string]map[uint64]context.CancelFunc)
+	}
+	entries := r.shared[key]
+	if entries == nil {
+		entries = make(map[uint64]context.CancelFunc)
+		r.shared[key] = entries
+	}
+	r.nextID++
+	id := r.nextID
+	entries[id] = cancel
+	r.mu.Unlock()
+
+	cleanup := func() {
+		cancel()
+		r.mu.Lock()
+		if cur := r.shared[key]; cur != nil {
+			delete(cur, id)
+			if len(cur) == 0 {
+				delete(r.shared, key)
+			}
+		}
+		r.mu.Unlock()
+	}
+	return ctx, cleanup
+}
+
 func (r *SyncCancelRegistry) register(workspaceID, repoID string, parent context.Context, preempt bool) (context.Context, func(), bool) {
 	if parent == nil {
 		parent = context.Background()
@@ -299,8 +346,9 @@ func (r *SyncCancelRegistry) register(workspaceID, repoID string, parent context
 	r.mu.Lock()
 	// Decide under the same lock that would evict. An already-canceled parent
 	// must not publish a dead child or cancel the live registration.
-	prev, busy := r.cancels[key]
-	if r.closed || parent.Err() != nil || (busy && !preempt) {
+	prev, hasPrimary := r.cancels[key]
+	hasShared := len(r.shared[key]) > 0
+	if r.closed || parent.Err() != nil || (!preempt && (hasPrimary || hasShared)) {
 		r.mu.Unlock()
 		cancel()
 		return ctx, cancel, false
@@ -309,7 +357,7 @@ func (r *SyncCancelRegistry) register(workspaceID, repoID string, parent context
 	id := r.nextID
 	r.cancels[key] = syncRegistration{id: id, cancel: cancel}
 	r.mu.Unlock()
-	if busy {
+	if hasPrimary {
 		prev.cancel()
 	}
 
@@ -352,6 +400,12 @@ func (r *SyncCancelRegistry) cancelAll(closeRegistry bool) {
 	for k, entry := range r.cancels {
 		list = append(list, entry.cancel)
 		delete(r.cancels, k)
+	}
+	for k, entries := range r.shared {
+		for _, fn := range entries {
+			list = append(list, fn)
+		}
+		delete(r.shared, k)
 	}
 	r.mu.Unlock()
 	for _, fn := range list {

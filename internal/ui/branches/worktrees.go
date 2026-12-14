@@ -59,7 +59,7 @@ func WorktreesDialog(st *state.AppState) {
 				p := strings.TrimSpace(wtPath.Peek())
 				b := strings.TrimSpace(wtBranch.Peek())
 				cb := createBranch.Peek()
-				state.RunTask(st, "wt-add", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.AddWorktree(ctx, ws.ID, repo.ID, p, b, cb)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -208,7 +208,7 @@ func confirmRemoveWorktree(st *state.AppState, repoID string, wt domain.Worktree
 		st.Locale.T("common.remove"),
 		true,
 		func() {
-			state.RunTask(st, "wt-del", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.RemoveWorktree(ctx, ws.ID, repoID, wt.Path, false)
 			}, func(_ struct{}, err error) {
 				if err != nil {

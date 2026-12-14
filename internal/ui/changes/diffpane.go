@@ -506,7 +506,7 @@ func SelectPatchLines(prev *patch.Preview, staged bool, side editor.DiffSide, st
 }
 
 func applySelectedLinesPartial(st *state.AppState, wsID, repoID, relPath string, staged bool, side editor.DiffSide, start, end int) {
-	state.RunTask(st, "partial-lines:"+repoID, func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		prev, err := st.Ctx.PreviewPartial(ctx, wsID, repoID, relPath, staged)
 		if err != nil {
 			return struct{}{}, err
@@ -533,7 +533,7 @@ func applySelectedLinesPartial(st *state.AppState, wsID, repoID, relPath string,
 }
 
 func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, staged bool, hunkIdx int, lines []int) {
-	state.RunTask(st, "partial:"+repoID, func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		prev, err := st.Ctx.PreviewPartial(ctx, wsID, repoID, relPath, staged)
 		if err != nil {
 			return struct{}{}, err
@@ -559,7 +559,7 @@ func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, s
 }
 
 func discardPartialHunk(st *state.AppState, wsID, repoID, relPath string, selection patch.Selection) {
-	state.RunTask(st, "partial-discard:"+repoID, func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.DiscardPartial(ctx, wsID, repoID, relPath, selection)
 	}, func(_ struct{}, err error) {
 		if err != nil {

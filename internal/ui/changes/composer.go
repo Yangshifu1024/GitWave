@@ -129,7 +129,7 @@ func Composer(st *state.AppState, rs *state.RepoUIState) {
 		amend := rs.CommitAmend.Peek()
 		target := rs.AmendTarget.Peek()
 		rs.CommitPending.Set(true)
-		state.RunTask(st, "commit:"+rs.RepoID, func(ctx context.Context) (string, error) {
+		state.RunMutation(st, rs.RepoID, func(ctx context.Context) (string, error) {
 			if amend {
 				return st.Ctx.AmendCommitAt(ctx, ws.ID, rs.RepoID, msg, target)
 			}
