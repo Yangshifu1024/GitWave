@@ -1,10 +1,15 @@
 package history
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -907,6 +912,248 @@ func TestHistoryCommitWebPImageDiffHeadless(t *testing.T) {
 	checkCommit(shaDelete, "8x6 → 0x0")
 	if !tt.HasText("Empty") {
 		t.Fatalf("expected Empty label for deleted WebP, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestHistoryImageDiffLayoutAndToolbarHeadless(t *testing.T) {
+	makePNG := func(w, h int, c color.RGBA) []byte {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatalf("encode png: %v", err)
+		}
+		return buf.Bytes()
+	}
+
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+
+	git("init", "-b", "main")
+	const imgRelPath = "apps/client/public/assets/ui/character_bg.png"
+	const goRelPath = "apps/client/main.go"
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(imgRelPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, imgRelPath), makePNG(1920, 1080, color.RGBA{R: 255, G: 0, B: 255, A: 255}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, goRelPath), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-m", "feat: add 1920x1080 character background and main.go")
+	sha := strings.TrimSpace(git("rev-parse", "HEAD"))
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	a, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx := context.Background()
+	ws, err := a.CreateWorkspace(ctx, "HistoryLayout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Repos, err = a.AddLocalRepos(ctx, ws.ID, []string{dir})
+	if err != nil || len(ws.Repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	repoID := ws.Repos[0].ID
+
+	st := state.NewAppState(a, nil, nil)
+	posted := make(chan func(), 64)
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+	st.SetPostFunc(func(fn func()) {
+		select {
+		case posted <- fn:
+		case <-doneCh:
+		}
+	})
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repoID)
+	rs := st.RepoState(repoID)
+
+	st.LoadHistoryInitial(ws.ID, repoID)
+	deadline := time.After(10 * time.Second)
+	for len(rs.Commits.Peek()) == 0 || rs.CommitDetails.Peek() == nil || rs.CommitDetails.Peek().SHA != sha {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-deadline:
+			t.Fatalf("timed out loading history commits/details")
+		}
+	}
+	for {
+		select {
+		case fn := <-posted:
+			fn()
+		default:
+			goto drained
+		}
+	}
+drained:
+	rs.SelectedCommitFile.Set(imgRelPath)
+
+	tt := ui.NewTester(func() { CommitDetailsPane(st, rs) }, 1000, 640)
+	t.Cleanup(tt.Close)
+
+	waitForText := func(want string) {
+		t.Helper()
+		dl := time.After(10 * time.Second)
+		for !tt.HasText(want) {
+			select {
+			case fn := <-posted:
+				fn()
+				tt.Frame()
+			case <-dl:
+				t.Fatalf("timed out waiting for %q; texts=%q", want, tt.Texts())
+			}
+		}
+	}
+
+	waitForText("0x0 → 1920x1080")
+	waitForText("1920x1080 (")
+
+	// Toolbar hides text-diff controls and avoids duplicating file path.
+	for _, unexpected := range []string{"Unified", "Side by side", "Blame"} {
+		if tt.HasText(unexpected) {
+			t.Fatalf("expected toolbar to hide %q for image file, texts=%q", unexpected, tt.Texts())
+		}
+	}
+	pathCount := 0
+	for _, txt := range tt.Texts() {
+		if txt == imgRelPath {
+			pathCount++
+		}
+	}
+	if pathCount != 1 {
+		t.Fatalf("expected image path to appear once (toolbar only), got %d in %q", pathCount, tt.Texts())
+	}
+
+	findExactContaining := func(substr string) ui.Rect {
+		t.Helper()
+		for _, txt := range tt.Texts() {
+			if strings.Contains(txt, substr) {
+				if r, ok := tt.Find(txt); ok {
+					return r
+				}
+			}
+		}
+		t.Fatalf("missing text containing %q in %q", substr, tt.Texts())
+		return ui.Rect{}
+	}
+
+	assertGeometryAt := func(vpW, vpH int) {
+		t.Helper()
+		oldR, ok1 := tt.Find("Old")
+		newR, ok2 := tt.Find("New")
+		if !ok1 || !ok2 {
+			t.Fatalf("missing Old/New panel headers at %dx%d, texts=%q", vpW, vpH, tt.Texts())
+		}
+		if oldR.H >= 30 || newR.H >= 30 {
+			t.Fatalf("panel header wrapped at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		if math.Abs(float64(oldR.Y-newR.Y)) > 4 {
+			t.Fatalf("panel headers misaligned at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		if newR.X <= oldR.X+oldR.W {
+			t.Fatalf("panels collapsed horizontally at %dx%d: old=%+v new=%+v", vpW, vpH, oldR, newR)
+		}
+		metaR := findExactContaining("1920x1080 (")
+		if metaR.H >= 30 || metaR.X+metaR.W > float32(vpW) {
+			t.Fatalf("right metadata overflowed at %dx%d: meta=%+v", vpW, vpH, metaR)
+		}
+
+		img := tt.Image()
+		b := img.Bounds()
+		var (
+			pxRect image.Rectangle
+			count  int
+		)
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			rowOff := (y - b.Min.Y) * img.Stride
+			for x := b.Min.X; x < b.Max.X; x++ {
+				off := rowOff + (x-b.Min.X)*4
+				r, g, bl, al := img.Pix[off], img.Pix[off+1], img.Pix[off+2], img.Pix[off+3]
+				if r > 210 && g < 45 && bl > 210 && al > 220 {
+					if count == 0 {
+						pxRect = image.Rect(x, y, x+1, y+1)
+					} else {
+						pxRect = pxRect.Union(image.Rect(x, y, x+1, y+1))
+					}
+					count++
+				}
+			}
+		}
+		if count < 5000 {
+			t.Fatalf("expected scaled magenta image in right panel at %dx%d, got count=%d rect=%v", vpW, vpH, count, pxRect)
+		}
+		if pxRect.Min.X < int(newR.X)-10 || pxRect.Max.X > vpW-12 {
+			t.Fatalf("image out of right panel bounds at %dx%d: px=%v newHdr=%+v", vpW, vpH, pxRect, newR)
+		}
+		if pxRect.Min.Y <= int(newR.Y) || pxRect.Max.Y > vpH-12 {
+			t.Fatalf("image clipped past toolbar or bottom viewport at %dx%d: px=%v newHdr=%+v", vpW, vpH, pxRect, newR)
+		}
+		ratio := float64(pxRect.Dx()) / float64(pxRect.Dy())
+		if math.Abs(ratio-16.0/9.0) > 0.1 {
+			t.Fatalf("aspect ratio distorted at %dx%d: ratio=%.3f rect=%v", vpW, vpH, ratio, pxRect)
+		}
+	}
+
+	assertGeometryAt(1000, 640)
+	tt.Resize(1200, 760)
+	tt.Frame()
+	assertGeometryAt(1200, 760)
+	tt.Resize(760, 480)
+	tt.Frame()
+	assertGeometryAt(760, 480)
+
+	// Switching to a text file restores Unified, Side by side, and Blame controls.
+	rs.SelectedCommitFile.Set(goRelPath)
+	tt.Frame()
+	waitForText("@@ -0,0 +1,3 @@")
+	for _, want := range []string{"Unified", "Side by side", "Blame"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q toolbar control restored for text file, texts=%q", want, tt.Texts())
+		}
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

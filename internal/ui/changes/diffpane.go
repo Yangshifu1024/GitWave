@@ -130,7 +130,11 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 		})
 	})
 
-	ui.Column().Style(kit.FillAll).Children(func() {
+	isImage := func() bool {
+		return imagediff.IsImagePath(rs.SelectedFile.Get())
+	}
+
+	ui.Column().Style(kit.FillAll, s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 		// Toolbar header
 		ui.Row().Style(
 			s.Padding(6, 10),
@@ -146,10 +150,14 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 					return p
 				}
 				return st.Locale.R("app.workbench.displayDiff")
-			}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1))
+			}).Tooltip(func() string { return rs.SelectedFile.Get() }).
+				Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 
 			// Diff line stat capsule (+a -d)
 			ui.Dynamic(func() {
+				if isImage() {
+					return
+				}
 				prev := rs.DiffPreview.Get()
 				if prev == nil || len(prev.Diff.Files) == 0 {
 					return
@@ -162,7 +170,8 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 			ui.Show(func() bool {
 				start := rs.SelectedLineStart.Get()
 				end := rs.SelectedLineEnd.Get()
-				return start >= 0 && end >= start && rs.SelectedFile.Get() != ""
+				file := rs.SelectedFile.Get()
+				return start >= 0 && end >= start && file != "" && !imagediff.IsImagePath(file)
 			}, func() {
 				ui.PrimaryButton(func() string {
 					if rs.SelectedFileStaged.Get() {
@@ -183,38 +192,42 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 				})
 			})
 
-			ui.Button("").Disabled(func() bool { return rs.DiffPreview.Get() == nil }).OnClick(func() {
-				prev := rs.DiffPreview.Peek()
-				ws := st.ActiveWorkspace.Peek()
-				if prev == nil || ws == nil || st.Ctx == nil || len(prev.Diff.Files) == 0 {
-					return
-				}
-				raw := FormatFileDiffText(prev.Diff.Files[0])
-				ai.OpenPreview(st, "diff_explain", func(ctx context.Context) (app.AIPreviewPayload, error) {
-					return st.Ctx.BuildDiffExplainPreview(ctx, ws.ID, rs.RepoID, raw)
-				}, st.Locale.T("changes.diff.pinBelowHeader"), func(resp string) {
-					rs.InlineExplanation.Set(resp)
+			ui.Show(func() bool { return !isImage() }, func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Button("").Disabled(func() bool { return rs.DiffPreview.Get() == nil }).OnClick(func() {
+						prev := rs.DiffPreview.Peek()
+						ws := st.ActiveWorkspace.Peek()
+						if prev == nil || ws == nil || st.Ctx == nil || len(prev.Diff.Files) == 0 {
+							return
+						}
+						raw := FormatFileDiffText(prev.Diff.Files[0])
+						ai.OpenPreview(st, "diff_explain", func(ctx context.Context) (app.AIPreviewPayload, error) {
+							return st.Ctx.BuildDiffExplainPreview(ctx, ws.ID, rs.RepoID, raw)
+						}, st.Locale.T("changes.diff.pinBelowHeader"), func(resp string) {
+							rs.InlineExplanation.Set(resp)
+						})
+					}).Children(func() {
+						icons.Render(icons.Sparkles, 13)
+						ui.Text(st.Locale.TR("conflicts.explain")).Style(s.FontSize(12))
+					})
+
+					ui.Button(st.Locale.TR("diff.file.blame")).Disabled(func() bool { return rs.SelectedFile.Get() == "" }).OnClick(func() {
+						ws := st.ActiveWorkspace.Peek()
+						filePath := rs.SelectedFile.Peek()
+						if ws != nil && filePath != "" {
+							st.LoadBlame(ws.ID, rs.RepoID, filePath)
+						}
+					})
+
+					ui.Dynamic(func() {
+						ui.Segmented(layoutMode, st.Locale.R("app.workbench.unified"), st.Locale.R("app.workbench.sideBySide"))
+					})
 				})
-			}).Children(func() {
-				icons.Render(icons.Sparkles, 13)
-				ui.Text(st.Locale.TR("conflicts.explain")).Style(s.FontSize(12))
-			})
-
-			ui.Button(st.Locale.TR("diff.file.blame")).Disabled(func() bool { return rs.SelectedFile.Get() == "" }).OnClick(func() {
-				ws := st.ActiveWorkspace.Peek()
-				filePath := rs.SelectedFile.Peek()
-				if ws != nil && filePath != "" {
-					st.LoadBlame(ws.ID, rs.RepoID, filePath)
-				}
-			})
-
-			ui.Dynamic(func() {
-				ui.Segmented(layoutMode, st.Locale.R("app.workbench.unified"), st.Locale.R("app.workbench.sideBySide"))
 			})
 		})
 
 		// Render inline AI explanation card when populated
-		ui.Show(func() bool { return strings.TrimSpace(rs.InlineExplanation.Get()) != "" }, func() {
+		ui.Show(func() bool { return !isImage() && strings.TrimSpace(rs.InlineExplanation.Get()) != "" }, func() {
 			ui.Column().Style(
 				s.Margin(8, 10, 0, 10),
 				s.Padding(10, 12),
@@ -254,7 +267,7 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 			}
 
 			if imagediff.IsImagePath(filePath) {
-				imagediff.Render(imgView, st.Locale)
+				imagediff.RenderWithOptions(imgView, st.Locale, imagediff.RenderOptions{HidePath: true})
 				return
 			}
 
