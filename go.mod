@@ -7,6 +7,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/uuid v1.6.0
 	github.com/zalando/go-keyring v0.2.8
+	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	modernc.org/sqlite v1.64.0
@@ -27,7 +28,6 @@ require (
 	github.com/ulikunitz/xz v0.5.18 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
-	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	modernc.org/libc v1.83.1 // indirect

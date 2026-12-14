@@ -1,7 +1,12 @@
 package changes
 
 import (
+	"context"
+	"encoding/base64"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +18,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli/patch"
+	"github.com/Yangshifu1024/GitWave/internal/storage"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
@@ -560,5 +566,180 @@ func TestConflictSaveRequiresSuccessfulReadOfSelectedPath(t *testing.T) {
 		if got := conflictReady(tc.selected, tc.loaded, tc.blocks); got != tc.want {
 			t.Errorf("conflictReady(%q,%q,%d)=%v", tc.selected, tc.loaded, tc.blocks, got)
 		}
+	}
+}
+
+func TestChangesViewWebPImageDiffHeadless(t *testing.T) {
+	mustB64 := func(s string) []byte {
+		t.Helper()
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			t.Fatalf("decode base64: %v", err)
+		}
+		return b
+	}
+	headWebP := mustB64("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoEAAMAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=")
+	stagedWebP := mustB64("UklGRhwAAABXRUJQVlA4TA8AAAAvBcAAEAfQ/4gCBiKi/wEA")
+	workdirWebP := mustB64("UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABQAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAAJWUDhMDwAAAC8HQAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAABWUDhMDwAAAC8HQAEABxDR//4HIqL/AQA=")
+
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "logo.webp"), headWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "logo.webp")
+	git("commit", "-m", "feat: add logo.webp")
+	if err := os.WriteFile(filepath.Join(dir, "logo.webp"), stagedWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "logo.webp")
+	if err := os.WriteFile(filepath.Join(dir, "logo.webp"), workdirWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	a, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx := context.Background()
+	ws, err := a.CreateWorkspace(ctx, "WebP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Repos, err = a.AddLocalRepos(ctx, ws.ID, []string{dir})
+	if err != nil || len(ws.Repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	repoID := ws.Repos[0].ID
+
+	st := state.NewAppState(a, nil, nil)
+	posted := make(chan func(), 32)
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+	st.SetPostFunc(func(fn func()) {
+		select {
+		case posted <- fn:
+		case <-doneCh:
+		}
+	})
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repoID)
+
+	rs := st.RepoState(repoID)
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: repoID,
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "logo.webp", Kind: domain.FileStatusKindModified, Staged: false},
+			{Path: "logo.webp", Kind: domain.FileStatusKindModified, Staged: true},
+		},
+	})
+	rs.SelectedFile.Set("logo.webp")
+	rs.SelectedFileStaged.Set(false)
+
+	tt := ui.NewTester(func() { View(st, nil) }, 1000, 640)
+	t.Cleanup(tt.Close)
+
+	waitForText := func(want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for !tt.HasText(want) {
+			select {
+			case fn := <-posted:
+				fn()
+				tt.Frame()
+			case <-deadline:
+				t.Fatalf("timed out waiting for %q; texts=%q", want, tt.Texts())
+			}
+		}
+	}
+
+	// Unstaged: :0 (6x4) vs WORKDIR (8x6 animated)
+	waitForText("6x4 → 8x6")
+	if tt.HasText("Unable to display this image") {
+		t.Fatalf("unexpected decode error in unstaged WebP diff, texts=%q", tt.Texts())
+	}
+
+	// Switch to Swipe mode, modify workdir file on disk and refresh DiffPreview metadata ->
+	// image reloads to 6x4 → 4x3 while preserving Swipe mode (slider 50%).
+	if err := tt.Click("Swipe"); err != nil {
+		t.Fatalf("switch to Swipe failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "logo.webp"), headWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rs.DiffPreview.Set(&gitcli.DiffPreview{
+		SelectedWorktreeModTime: time.Now().Add(time.Second),
+		SelectedWorktreeSize:    int64(len(headWebP)),
+	})
+	tt.Frame()
+	waitForText("6x4 → 4x3")
+	if !tt.HasText("50%") {
+		t.Fatalf("expected Swipe mode preserved across worktree edit, texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Side by Side"); err != nil {
+		t.Fatalf("switch back to Side by Side failed: %v", err)
+	}
+
+	// Staged: HEAD (4x3) vs :0 (6x4)
+	rs.SelectedFileStaged.Set(true)
+	tt.Frame()
+	waitForText("4x3 → 6x4")
+	if tt.HasText("Unable to display this image") {
+		t.Fatalf("unexpected decode error in staged WebP diff, texts=%q", tt.Texts())
+	}
+
+	// Staged rename with OldPath: HEAD:logo.webp (4x3) vs :0:renamed.webp (6x4)
+	git("mv", "logo.webp", "renamed.webp")
+	if err := os.WriteFile(filepath.Join(dir, "renamed.webp"), stagedWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "renamed.webp")
+	oldPath := "logo.webp"
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: repoID,
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "renamed.webp", OldPath: &oldPath, Kind: domain.FileStatusKindRenamed, Staged: true},
+		},
+	})
+	rs.SelectedFile.Set("renamed.webp")
+	rs.SelectedFileStaged.Set(true)
+	tt.Frame()
+	waitForText("renamed.webp")
+	waitForText("4x3 → 6x4")
+	if tt.HasText("Unable to display this image") {
+		t.Fatalf("unexpected decode error in renamed staged WebP diff, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
 	}
 }

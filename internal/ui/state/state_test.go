@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -484,4 +485,128 @@ func TestRetiredTaskKeysCannotReviveQueuedCallbacks(t *testing.T) {
 	if !applied || len(st.gens) != 0 || len(st.cancels) != 0 {
 		t.Fatal("new task lost or task keys retained")
 	}
+}
+
+func TestReadWorktreeOrBlobEnforcesMaxBytes(t *testing.T) {
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.webp")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repoDir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoDir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repoDir, "small.bin"), make([]byte, 16), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "exact.bin"), make([]byte, 64), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "big.bin"), make([]byte, 65), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "committed_big.bin"), make([]byte, 128), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repoDir, "dir.webp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "small.bin", "committed_big.bin")
+	runGit("commit", "-m", "init")
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	appCtx, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appCtx.Close() })
+
+	ctx := context.Background()
+	ws, err := appCtx.CreateWorkspace(ctx, "Bounds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos, err := appCtx.AddLocalRepos(ctx, ws.ID, []string{repoDir})
+	if err != nil || len(repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	st := NewAppState(appCtx, nil, nil)
+
+	if _, err := (*AppState)(nil).ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", "small.bin", 64); err == nil {
+		t.Fatal("expected error on nil AppState")
+	}
+	if _, err := NewAppState(nil, nil, nil).ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", "small.bin", 64); err == nil {
+		t.Fatal("expected error on nil Ctx")
+	}
+
+	got, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", "small.bin", 64)
+	if err != nil || len(got) != 16 {
+		t.Fatalf("expected 16 bytes for small.bin, got len=%d err=%v", len(got), err)
+	}
+	gotExact, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", "exact.bin", 64)
+	if err != nil || len(gotExact) != 64 {
+		t.Fatalf("expected 64 bytes for exact.bin, got len=%d err=%v", len(gotExact), err)
+	}
+	if _, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", "big.bin", 64); !IsFileTooLarge(err) {
+		t.Fatalf("expected IsFileTooLarge(err) for big.bin, got %v", err)
+	}
+	if _, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "HEAD", "committed_big.bin", 64); !IsFileTooLarge(err) {
+		t.Fatalf("expected IsFileTooLarge(err) for committed_big.bin, got %v", err)
+	}
+
+	for _, badPath := range []string{
+		"../secret.webp",
+		outsideFile,
+		"/etc/passwd",
+		"dir.webp",
+	} {
+		if data, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", badPath, 64); err == nil {
+			t.Fatalf("expected error reading %q, got %d bytes", badPath, len(data))
+		}
+	}
+
+	t.Run("symlinks", func(t *testing.T) {
+		if err := os.Symlink(outsideFile, filepath.Join(repoDir, "link_out.webp")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks unavailable on Windows: %v", err)
+			}
+			t.Fatal(err)
+		}
+		if err := os.Symlink("small.bin", filepath.Join(repoDir, "link_in.webp")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks unavailable on Windows: %v", err)
+			}
+			t.Fatal(err)
+		}
+		for _, sym := range []string{"link_out.webp", "link_in.webp"} {
+			if data, err := st.ReadWorktreeOrBlob(ctx, ws.ID, repos[0].ID, "WORKDIR", sym, 64); err == nil {
+				t.Fatalf("expected error reading symlink %q, got %d bytes", sym, len(data))
+			}
+		}
+	})
 }

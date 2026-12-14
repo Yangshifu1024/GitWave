@@ -22,6 +22,18 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
 
+type imageCompareKey struct {
+	path    string
+	staged  bool
+	oldPath string
+	kind    domain.FileStatusKind
+	deleted bool
+	modUnix int64
+	size    int64
+	oldSHA  string
+	newSHA  string
+}
+
 // DiffPane renders the right-hand diff viewer with Unified/Split mode, hunk + line-level staging,
 // inline AI explanations, (+a -d) diff summary stats, and automatic image comparison.
 func DiffPane(st *state.AppState, rs *state.RepoUIState) {
@@ -31,6 +43,91 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 	}
 	ui.Watch(func() int { return layoutMode.Get() }, func(m, _ int) {
 		rs.SplitDiff.Set(m == 1)
+	})
+
+	imgView := imagediff.NewViewState("", nil, nil)
+	imgTaskKey := "imgdiff:" + rs.RepoID
+	imgOwnerKey := "imgdiff-view:" + rs.RepoID
+	imgOwner := st.NextGeneration(imgOwnerKey)
+	ui.OnCleanup(func() {
+		if st.IsCurrentGeneration(imgOwnerKey, imgOwner) {
+			st.CancelTask(imgTaskKey)
+		}
+	})
+	ui.Watch(func() imageCompareKey {
+		filePath := rs.SelectedFile.Get()
+		if filePath == "" || !imagediff.IsImagePath(filePath) {
+			return imageCompareKey{}
+		}
+		staged := rs.SelectedFileStaged.Get()
+		key := imageCompareKey{
+			path:    filePath,
+			staged:  staged,
+			oldPath: filePath,
+		}
+		for _, f := range rs.WorkingCopy.Get().Files {
+			if f.Path == filePath && f.Staged == staged {
+				key.kind = f.Kind
+				if f.OldPath != nil && *f.OldPath != "" {
+					key.oldPath = *f.OldPath
+				}
+				break
+			}
+		}
+		if prev := rs.DiffPreview.Get(); prev != nil {
+			if !staged {
+				key.deleted = prev.SelectedWorktreeDeleted
+				key.modUnix = prev.SelectedWorktreeModTime.UnixNano()
+				key.size = prev.SelectedWorktreeSize
+			}
+			if len(prev.Diff.Files) > 0 && prev.Diff.Files[0].Path == filePath {
+				if prev.Diff.Files[0].OldSHA != nil {
+					key.oldSHA = *prev.Diff.Files[0].OldSHA
+				}
+				if prev.Diff.Files[0].NewSHA != nil {
+					key.newSHA = *prev.Diff.Files[0].NewSHA
+				}
+			}
+		}
+		return key
+	}, func(cur, prev imageCompareKey) {
+		if cur.path == "" {
+			st.CancelTask(imgTaskKey)
+			if prev.path != "" || imgView.Loading.Peek() {
+				imgView.Loading.Set(false)
+				imgView.OldMeta.Set(imagediff.ImageMeta{})
+				imgView.NewMeta.Set(imagediff.ImageMeta{})
+			}
+			return
+		}
+		ws := st.ActiveWorkspace.Peek()
+		if st.Ctx == nil || ws == nil {
+			return
+		}
+		sameSelection := cur.path == prev.path && cur.staged == prev.staged
+		imgView.Path.Set(cur.path)
+		if !sameSelection {
+			imgView.OldMeta.Set(imagediff.ImageMeta{})
+			imgView.NewMeta.Set(imagediff.ImageMeta{})
+			imgView.Loading.Set(true)
+		}
+		oldRev, newRev := ":0", "WORKDIR"
+		if cur.staged {
+			oldRev, newRev = "HEAD", ":0"
+		}
+		wsID, repoID := ws.ID, rs.RepoID
+		state.RunTask(st, imgTaskKey, func(ctx context.Context) ([2]imagediff.ImageMeta, error) {
+			oldB, oldErr := st.ReadWorktreeOrBlob(ctx, wsID, repoID, oldRev, cur.oldPath, imagediff.MaxImageDiffBytes)
+			newB, newErr := st.ReadWorktreeOrBlob(ctx, wsID, repoID, newRev, cur.path, imagediff.MaxImageDiffBytes)
+			return [2]imagediff.ImageMeta{
+				imagediff.MetaFromLoad(oldB, len(oldB) > 0, oldErr, state.IsFileTooLarge(oldErr)),
+				imagediff.MetaFromLoad(newB, len(newB) > 0, newErr, state.IsFileTooLarge(newErr)),
+			}, nil
+		}, func(res [2]imagediff.ImageMeta, _ error) {
+			imgView.OldMeta.Set(res[0])
+			imgView.NewMeta.Set(res[1])
+			imgView.Loading.Set(false)
+		})
 	})
 
 	ui.Column().Style(kit.FillAll).Children(func() {
@@ -157,8 +254,7 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 			}
 
 			if imagediff.IsImagePath(filePath) {
-				staged := rs.SelectedFileStaged.Get()
-				renderImageComparison(st, rs.RepoID, filePath, staged)
+				imagediff.Render(imgView, st.Locale)
 				return
 			}
 
@@ -434,27 +530,6 @@ func applySelectedLinesPartial(st *state.AppState, wsID, repoID, relPath string,
 		rs.SelectedLineEnd.Set(-1)
 		st.RefreshActiveRepo()
 	})
-}
-
-func renderImageComparison(st *state.AppState, repoID, filePath string, staged bool) {
-	ws := st.ActiveWorkspace.Peek()
-	if st.Ctx == nil || ws == nil {
-		return
-	}
-	vs := imagediff.NewViewState(filePath, nil, nil)
-	oldRev, newRev := ":0:", "WORKDIR"
-	if staged {
-		oldRev, newRev = "HEAD", ":0:"
-	}
-	state.RunTask(st, "imgdiff:"+filePath, func(ctx context.Context) ([2][]byte, error) {
-		oldB, _ := st.ReadWorktreeOrBlob(ctx, ws.ID, repoID, oldRev, filePath, 8*1024*1024)
-		newB, _ := st.ReadWorktreeOrBlob(ctx, ws.ID, repoID, newRev, filePath, 8*1024*1024)
-		return [2][]byte{oldB, newB}, nil
-	}, func(res [2][]byte, _ error) {
-		vs.OldMeta.Set(imagediff.DecodeBytes(res[0]))
-		vs.NewMeta.Set(imagediff.DecodeBytes(res[1]))
-	})
-	imagediff.Render(vs, st.Locale)
 }
 
 func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, staged bool, hunkIdx int, lines []int) {

@@ -24,11 +24,97 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
 
+type commitImageKey struct {
+	sha     string
+	parent  string
+	path    string
+	oldPath string
+}
+
 // CommitDetailsPane renders the lower half of History 1:1 matching legacy layout:
 // Full-width Commit Header above Divider::HistoryFiles ->
 // Horizontal Split [ Collapsible Directory Tree | Diff Toolbar + Diff/Blame ].
 func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 	commitDiff := ui.NewSignal[*gitcli.DiffSummary](nil)
+
+	imgView := imagediff.NewViewState("", nil, nil)
+	imgTaskKey := "cimgdiff:" + rs.RepoID
+	imgOwnerKey := "cimgdiff-view:" + rs.RepoID
+	imgOwner := st.NextGeneration(imgOwnerKey)
+	ui.OnCleanup(func() {
+		if st.IsCurrentGeneration(imgOwnerKey, imgOwner) {
+			st.CancelTask(imgTaskKey)
+		}
+	})
+	ui.Watch(func() commitImageKey {
+		if rs.DetailMode.Get() == state.DetailBlame {
+			return commitImageKey{}
+		}
+		det := rs.CommitDetails.Get()
+		selPath := rs.SelectedCommitFile.Get()
+		if det == nil || selPath == "" || !imagediff.IsImagePath(selPath) {
+			return commitImageKey{}
+		}
+		var (
+			found   bool
+			oldPath = selPath
+		)
+		for _, f := range det.Files {
+			if f.Path == selPath {
+				found = true
+				if f.OldPath != nil && *f.OldPath != "" {
+					oldPath = *f.OldPath
+				}
+				break
+			}
+		}
+		if !found {
+			return commitImageKey{}
+		}
+		parent := ""
+		if len(det.Parents) > 0 {
+			parent = det.Parents[0]
+		}
+		return commitImageKey{
+			sha:     det.SHA,
+			parent:  parent,
+			path:    selPath,
+			oldPath: oldPath,
+		}
+	}, func(cur, prev commitImageKey) {
+		if cur.sha == "" || cur.path == "" {
+			st.CancelTask(imgTaskKey)
+			if prev.path != "" || imgView.Loading.Peek() {
+				imgView.Loading.Set(false)
+				imgView.OldMeta.Set(imagediff.ImageMeta{})
+				imgView.NewMeta.Set(imagediff.ImageMeta{})
+			}
+			return
+		}
+		ws := st.ActiveWorkspace.Peek()
+		if st.Ctx == nil || ws == nil {
+			return
+		}
+		imgView.Path.Set(cur.path)
+		imgView.OldMeta.Set(imagediff.ImageMeta{})
+		imgView.NewMeta.Set(imagediff.ImageMeta{})
+		imgView.Loading.Set(true)
+		wsID, repoID := ws.ID, rs.RepoID
+		state.RunTask(st, imgTaskKey, func(ctx context.Context) ([2]imagediff.ImageMeta, error) {
+			var oldMeta imagediff.ImageMeta
+			if cur.parent != "" {
+				oldB, oldFound, oldErr := st.Ctx.ReadBlobAt(ctx, wsID, repoID, cur.parent, cur.oldPath, imagediff.MaxImageDiffBytes)
+				oldMeta = imagediff.MetaFromLoad(oldB, oldFound, oldErr, state.IsFileTooLarge(oldErr))
+			}
+			newB, newFound, newErr := st.Ctx.ReadBlobAt(ctx, wsID, repoID, cur.sha, cur.path, imagediff.MaxImageDiffBytes)
+			newMeta := imagediff.MetaFromLoad(newB, newFound, newErr, state.IsFileTooLarge(newErr))
+			return [2]imagediff.ImageMeta{oldMeta, newMeta}, nil
+		}, func(res [2]imagediff.ImageMeta, _ error) {
+			imgView.OldMeta.Set(res[0])
+			imgView.NewMeta.Set(res[1])
+			imgView.Loading.Set(false)
+		})
+	})
 
 	type verifiedCommit struct {
 		sha       string
@@ -117,7 +203,7 @@ func CommitDetailsPane(st *state.AppState, rs *state.RepoUIState) {
 								return
 							}
 							if imagediff.IsImagePath(selPath) {
-								renderCommitImageDiff(st, rs, det, selPath)
+								imagediff.Render(imgView, st.Locale)
 								return
 							}
 							summary := commitDiff.Get()
@@ -652,28 +738,4 @@ func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *doma
 			}
 		}).RowHeight(26).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4))
 	})
-}
-
-func renderCommitImageDiff(st *state.AppState, rs *state.RepoUIState, det *domain.CommitDetails, relPath string) {
-	ws := st.ActiveWorkspace.Peek()
-	if st.Ctx == nil || ws == nil {
-		return
-	}
-	vs := imagediff.NewViewState(relPath, nil, nil)
-	oldRev := ""
-	if len(det.Parents) > 0 {
-		oldRev = det.Parents[0]
-	}
-	state.RunTask(st, "cimgdiff:"+det.SHA+":"+relPath, func(ctx context.Context) ([2][]byte, error) {
-		var oldB []byte
-		if oldRev != "" {
-			oldB, _, _ = st.Ctx.ReadBlobAt(ctx, ws.ID, rs.RepoID, oldRev, relPath, 8*1024*1024)
-		}
-		newB, _, _ := st.Ctx.ReadBlobAt(ctx, ws.ID, rs.RepoID, det.SHA, relPath, 8*1024*1024)
-		return [2][]byte{oldB, newB}, nil
-	}, func(res [2][]byte, _ error) {
-		vs.OldMeta.Set(imagediff.DecodeBytes(res[0]))
-		vs.NewMeta.Set(imagediff.DecodeBytes(res[1]))
-	})
-	imagediff.Render(vs, st.Locale)
 }

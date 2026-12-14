@@ -1,13 +1,22 @@
 package history
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/storage"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
 
@@ -735,5 +744,175 @@ func TestCommitSignatureBadgeFollowsVerificationResult(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Unverified") {
 		t.Fatal("stale badge on unsigned commit")
+	}
+}
+
+func TestHistoryCommitWebPImageDiffHeadless(t *testing.T) {
+	mustB64 := func(s string) []byte {
+		t.Helper()
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			t.Fatalf("decode base64: %v", err)
+		}
+		return b
+	}
+	appendWebPXMP := func(src, xmp []byte) []byte {
+		out := append([]byte(nil), src...)
+		out[20] |= 0x04 // VP8X XMP metadata flag
+		var hdr [8]byte
+		copy(hdr[0:4], "XMP ")
+		binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(xmp)))
+		out = append(out, hdr[:]...)
+		out = append(out, xmp...)
+		if len(xmp)&1 == 1 {
+			out = append(out, 0)
+		}
+		binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
+		return out
+	}
+	sharedXMP := []byte(`<x:xmpmeta xmlns:x="adobe:ns:meta/">` + strings.Repeat("A", 512) + `</x:xmpmeta>`)
+	oldWebP := mustB64("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoEAAMAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=")
+	newWebP := appendWebPXMP(mustB64("UklGRl4AAABXRUJQVlA4WAoAAAAQAAAABQAAAwAAQUxQSAoAAAABB1DAiAhERP8DVlA4IC4AAACQAQCdASoGAAQAAUAmJaACdLoAA5gA/vtV4/+lwf/S4P/pcH/pcH8bss4bpAAA"), sharedXMP)
+	animWebP := appendWebPXMP(mustB64("UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABQAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAAJWUDhMDwAAAC8HQAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAABWUDhMDwAAAC8HQAEABxDR//4HIqL/AQA="), sharedXMP)
+
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "banner.webp"), oldWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "banner.webp")
+	git("commit", "-m", "feat: add banner.webp")
+	shaRoot := strings.TrimSpace(git("rev-parse", "HEAD"))
+
+	if err := os.WriteFile(filepath.Join(dir, "banner.webp"), newWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "banner.webp")
+	git("commit", "-m", "feat: update banner.webp")
+	shaModify := strings.TrimSpace(git("rev-parse", "HEAD"))
+
+	git("mv", "banner.webp", "hero.webp")
+	if err := os.WriteFile(filepath.Join(dir, "hero.webp"), animWebP, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-m", "feat: rename banner to hero.webp")
+	shaRename := strings.TrimSpace(git("rev-parse", "HEAD"))
+
+	git("rm", "hero.webp")
+	git("commit", "-m", "chore: delete hero.webp")
+	shaDelete := strings.TrimSpace(git("rev-parse", "HEAD"))
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	a, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx := context.Background()
+	ws, err := a.CreateWorkspace(ctx, "HistoryWebP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Repos, err = a.AddLocalRepos(ctx, ws.ID, []string{dir})
+	if err != nil || len(ws.Repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	repoID := ws.Repos[0].ID
+
+	st := state.NewAppState(a, nil, nil)
+	posted := make(chan func(), 64)
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+	st.SetPostFunc(func(fn func()) {
+		select {
+		case posted <- fn:
+		case <-doneCh:
+		}
+	})
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repoID)
+
+	rs := st.RepoState(repoID)
+	st.LoadHistoryInitial(ws.ID, repoID)
+	deadline := time.After(10 * time.Second)
+	for len(rs.Commits.Peek()) < 4 || rs.CommitDetails.Peek() == nil {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-deadline:
+			t.Fatalf("timed out loading history commits/details")
+		}
+	}
+
+	tt := ui.NewTester(func() { View(st) }, 1100, 700)
+	t.Cleanup(tt.Close)
+
+	checkCommit := func(sha, wantHeader string) {
+		t.Helper()
+		st.SelectCommit(ws.ID, repoID, sha)
+		tt.Frame()
+		deadline := time.After(10 * time.Second)
+		for rs.CommitDetails.Peek() == nil || rs.CommitDetails.Peek().SHA != sha || !tt.HasText(wantHeader) {
+			select {
+			case fn := <-posted:
+				fn()
+				tt.Frame()
+			case <-deadline:
+				t.Fatalf("commit %s: timed out waiting for %q; texts=%q", sha, wantHeader, tt.Texts())
+			}
+		}
+		if tt.HasText("Unable to display this image") {
+			t.Fatalf("commit %s: unexpected decode error, texts=%q", sha, tt.Texts())
+		}
+	}
+
+	// Root commit add: 0x0 → 4x3 with Empty placeholder on Before side
+	checkCommit(shaRoot, "0x0 → 4x3")
+	if !tt.HasText("Empty") {
+		t.Fatalf("expected Empty label for root WebP add, texts=%q", tt.Texts())
+	}
+
+	// Modify commit: 4x3 → 6x4
+	checkCommit(shaModify, "4x3 → 6x4")
+
+	// Rename + modify commit: OldPath banner.webp (6x4) → hero.webp (8x6 animated)
+	checkCommit(shaRename, "6x4 → 8x6")
+
+	// Delete commit: 8x6 → 0x0 with Empty placeholder on After side
+	checkCommit(shaDelete, "8x6 → 0x0")
+	if !tt.HasText("Empty") {
+		t.Fatalf("expected Empty label for deleted WebP, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
 	}
 }
