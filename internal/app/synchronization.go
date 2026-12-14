@@ -113,7 +113,7 @@ func (a *AppContext) DeleteRemoteBranch(ctx context.Context, workspaceID, repoID
 	if err != nil {
 		return err
 	}
-	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	syncCtx, cleanup := a.syncCancels.Track(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
 		return a.Git.DeleteRemoteBranch(syncCtx, repoPath, remote, branch, askPass)
@@ -125,7 +125,7 @@ func (a *AppContext) DeleteRemoteTag(ctx context.Context, workspaceID, repoID, r
 	if err != nil {
 		return err
 	}
-	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	syncCtx, cleanup := a.syncCancels.Track(workspaceID, repoID, ctx)
 	defer cleanup()
 	return a.runWithWatcherSuppressed(func() error {
 		return a.Git.DeleteRemoteTag(syncCtx, repoPath, remote, tag, askPass)

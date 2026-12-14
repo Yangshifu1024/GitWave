@@ -260,7 +260,7 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 					return
 				}
 				content := mergedText.Peek()
-				state.RunTask(st, "resolve-conflict:"+rs.RepoID+":"+path, func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 					if keepDeletion {
 						return struct{}{}, st.Ctx.KeepConflictDeletion(ctx, ws.ID, rs.RepoID, path)
 					}

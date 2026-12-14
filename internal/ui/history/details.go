@@ -332,7 +332,7 @@ func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det 
 			ui.Dynamic(func() {
 				ui.MenuButton(st.Locale.R("commits.header.moreActions"), func(m *ui.Menu) {
 					m.Item(st.Locale.T("commits.menu.checkoutCommit")).Disabled(st.Ctx == nil || wsID == "").OnClick(func() {
-						state.RunTask(st, "co-commit", func(ctx context.Context) (struct{}, error) {
+						state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 							return struct{}{}, st.Ctx.CheckoutCommit(ctx, wsID, rs.RepoID, det.SHA, false)
 						}, func(_ struct{}, err error) {
 							if err != nil {
@@ -342,7 +342,7 @@ func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det 
 						})
 					})
 					m.Item(st.Locale.T("commits.menu.cherryPick")).Disabled(st.Ctx == nil || wsID == "").OnClick(func() {
-						state.RunTask(st, "cp-commit", func(ctx context.Context) (struct{}, error) {
+						state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 							return struct{}{}, st.Ctx.CherryPickCommit(ctx, wsID, rs.RepoID, det.SHA)
 						}, func(_ struct{}, err error) {
 							if err != nil {
@@ -358,7 +358,7 @@ func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det 
 							st.Locale.T("commits.action.revert"),
 							false,
 							func() {
-								state.RunTask(st, "rev-commit", func(ctx context.Context) (struct{}, error) {
+								state.RunMutation(st, rs.RepoID, func(ctx context.Context) (struct{}, error) {
 									return struct{}{}, st.Ctx.RevertCommit(ctx, wsID, rs.RepoID, det.SHA)
 								}, func(_ struct{}, err error) {
 									if err != nil {

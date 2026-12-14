@@ -49,7 +49,7 @@ func TagsDialog(st *state.AppState) {
 				tgt := strings.TrimSpace(target.Peek())
 				msg := message.Peek()
 				ann := annotated.Peek()
-				state.RunTask(st, "tag-create", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.CreateTag(ctx, ws.ID, repo.ID, tagName, tgt, msg, ann)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -170,7 +170,7 @@ func confirmDeleteTag(st *state.AppState, repoID, tagName string) {
 		st.Locale.T("common.delete"),
 		true,
 		func() {
-			state.RunTask(st, "tag-del", func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.DeleteTag(ctx, ws.ID, repoID, tagName)
 			}, func(_ struct{}, err error) {
 				if err != nil {

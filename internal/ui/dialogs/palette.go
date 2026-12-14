@@ -187,7 +187,7 @@ func CommandPalette(st *state.AppState) {
 			ws := st.ActiveWorkspace.Peek()
 			repo := st.ActiveRepo()
 			if st.Ctx != nil && ws != nil && repo != nil {
-				state.RunTask(st, "pal-stage-all", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.StageAll(ctx, ws.ID, repo.ID)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -287,7 +287,7 @@ func executePaletteIntent(st *state.AppState, wsID, repoID string, intent app.Pa
 		if name == "" || st.Ctx == nil {
 			return
 		}
-		state.RunTask(st, "pal-create-br", func(ctx context.Context) (struct{}, error) {
+		state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, st.Ctx.CreateBranch(ctx, wsID, repoID, name, from, false)
 		}, func(_ struct{}, err error) {
 			if err != nil {
@@ -302,7 +302,7 @@ func executePaletteIntent(st *state.AppState, wsID, repoID string, intent app.Pa
 		if name == "" || st.Ctx == nil {
 			return
 		}
-		state.RunTask(st, "pal-co-br", func(ctx context.Context) (struct{}, error) {
+		state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, st.Ctx.CheckoutBranch(ctx, wsID, repoID, name, false)
 		}, func(_ struct{}, err error) {
 			if err != nil {
@@ -318,7 +318,7 @@ func executePaletteIntent(st *state.AppState, wsID, repoID string, intent app.Pa
 		if name == "" || st.Ctx == nil {
 			return
 		}
-		state.RunTask(st, "pal-tag", func(ctx context.Context) (struct{}, error) {
+		state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, st.Ctx.CreateTag(ctx, wsID, repoID, name, tgt, "", false)
 		}, func(_ struct{}, err error) {
 			if err != nil {
@@ -333,7 +333,7 @@ func executePaletteIntent(st *state.AppState, wsID, repoID string, intent app.Pa
 		if st.Ctx == nil {
 			return
 		}
-		state.RunTask(st, "pal-stash", func(ctx context.Context) (string, error) {
+		state.RunMutation(st, repoID, func(ctx context.Context) (string, error) {
 			return st.Ctx.SaveStash(ctx, wsID, repoID, msg, true)
 		}, func(_ string, err error) {
 			if err != nil {

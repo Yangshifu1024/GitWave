@@ -160,7 +160,7 @@ func HooksDialog(st *state.AppState) {
 					})
 					ui.PrimaryButton(st.Locale.TR("common.save")).OnClick(func() {
 						name := selHook.Peek()
-						state.RunTask(st, "hook-write", func(ctx context.Context) (struct{}, error) {
+						state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 							return struct{}{}, st.Ctx.WriteHook(ctx, wsID, repoID, name, buf.String())
 						}, func(_ struct{}, err error) {
 							if err != nil {
@@ -238,7 +238,7 @@ func IgnoreRulesDialog(st *state.AppState) {
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(st.Locale.TR("repo.hooks.reload")).OnClick(func() { load(ws.ID, repo.ID) })
 				ui.PrimaryButton(st.Locale.TR("common.save")).OnClick(func() {
-					state.RunTask(st, "gitignore-save", func(ctx context.Context) (struct{}, error) {
+					state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 						return struct{}{}, st.Ctx.WriteGitignore(ctx, ws.ID, repo.ID, buf.String())
 					}, func(_ struct{}, err error) {
 						if err != nil {
@@ -325,7 +325,7 @@ func IgnoreFileDialog(st *state.AppState) {
 				if st.Ctx == nil || ws == nil || repo == nil || pat == "" {
 					return
 				}
-				state.RunTask(st, "ignore-rule", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.IgnorePath(ctx, ws.ID, repo.ID, pat)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -402,7 +402,7 @@ func LFSDialog(st *state.AppState) {
 				return st.Locale.R("repo.lfs.notInitialized")
 			}).Style(kit.BadgePill, s.Grow(1))
 			ui.Button(st.Locale.TR("repo.lfs.installButton")).OnClick(func() {
-				state.RunTask(st, "lfs-install", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.LfsInstall(ctx, wsID, repoID)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -422,7 +422,7 @@ func LFSDialog(st *state.AppState) {
 				return strings.TrimSpace(pattern.Get()) == ""
 			}).OnClick(func() {
 				p := strings.TrimSpace(pattern.Peek())
-				state.RunTask(st, "lfs-track", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.LfsTrack(ctx, wsID, repoID, p)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -441,7 +441,7 @@ func LFSDialog(st *state.AppState) {
 					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(3, 8), s.Radius(6), s.Background(s.Palette.SurfaceHover)).Children(func() {
 						ui.Text(p).Style(kit.MonoSmall)
 						kit.ToolbarIconButton(icons.Close, st.Locale.TR("repo.lfs.stopTrackingName", i18n.P("pattern", p)), func() {
-							state.RunTask(st, "lfs-untrack", func(ctx context.Context) (struct{}, error) {
+							state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 								return struct{}{}, st.Ctx.LfsUntrack(ctx, wsID, repoID, p)
 							}, func(_ struct{}, err error) {
 								if err != nil {

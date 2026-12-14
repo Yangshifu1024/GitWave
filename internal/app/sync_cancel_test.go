@@ -648,3 +648,377 @@ func envHas(env []string, entry string) bool {
 	}
 	return false
 }
+
+func TestSyncCancelRegistryTrackDoesNotPreemptOrGetPreempted(t *testing.T) {
+	reg := newSyncCancelRegistry()
+
+	primary, cleanupPrimary := reg.Register("ws", "repo", context.Background())
+	defer cleanupPrimary()
+	tracked1, cleanupTracked1 := reg.Track("ws", "repo", context.Background())
+	if primary.Err() != nil || tracked1.Err() != nil {
+		t.Fatal("Track and active Register canceled each other")
+	}
+
+	if !reg.Cancel("ws", "repo") {
+		t.Fatal("Cancel did not find active Register")
+	}
+	if primary.Err() == nil {
+		t.Fatal("Cancel did not cancel primary Register")
+	}
+	if tracked1.Err() != nil {
+		t.Fatal("Cancel preempted Track")
+	}
+	cleanupPrimary()
+
+	primary2, cleanupPrimary2 := reg.Register("ws", "repo", context.Background())
+	if primary2.Err() != nil || tracked1.Err() != nil {
+		t.Fatal("new Register while Track active caused cancellation")
+	}
+	cleanupPrimary2()
+
+	bg, cleanupBg, ok := reg.TryRegister("ws", "repo", context.Background())
+	cleanupBg()
+	if ok || bg.Err() == nil || tracked1.Err() != nil {
+		t.Fatal("TryRegister succeeded while Track active or affected Track")
+	}
+
+	tracked2, cleanupTracked2 := reg.Track("ws", "repo", context.Background())
+	if tracked1.Err() != nil || tracked2.Err() != nil {
+		t.Fatal("second Track canceled first Track")
+	}
+	cleanupTracked1()
+
+	bg2, cleanupBg2, ok := reg.TryRegister("ws", "repo", context.Background())
+	cleanupBg2()
+	if ok || bg2.Err() == nil || tracked2.Err() != nil {
+		t.Fatal("TryRegister succeeded while second Track still active")
+	}
+	cleanupTracked2()
+
+	if len(reg.shared[syncKey("ws", "repo")]) != 0 {
+		t.Fatalf("expected shared map cleaned up after all Track cleanups")
+	}
+	if _, exists := reg.shared[syncKey("ws", "repo")]; exists {
+		t.Fatalf("expected outer shared key deleted when empty")
+	}
+
+	bg3, cleanupBg3, ok := reg.TryRegister("ws", "repo", context.Background())
+	if !ok || bg3.Err() != nil {
+		cleanupBg3()
+		t.Fatal("TryRegister failed after all Track entries cleaned up")
+	}
+	cleanupBg3()
+
+	parent, cancelParent := context.WithCancel(context.Background())
+	cancelParent()
+	deadTracked, cleanupDead := reg.Track("ws", "repo", parent)
+	cleanupDead()
+	if deadTracked.Err() == nil {
+		t.Fatal("Track with canceled parent did not return canceled context")
+	}
+	bgAfterDead, cleanupBgAfterDead, ok := reg.TryRegister("ws", "repo", context.Background())
+	if !ok || bgAfterDead.Err() != nil {
+		cleanupBgAfterDead()
+		t.Fatal("canceled Track parent blocked subsequent TryRegister")
+	}
+	cleanupBgAfterDead()
+
+	trackedAll, cleanupTrackedAll := reg.Track("ws", "repo", context.Background())
+	defer cleanupTrackedAll()
+	reg.CancelAll()
+	if trackedAll.Err() == nil {
+		t.Fatal("CancelAll did not cancel active Track")
+	}
+
+	trackedClose, cleanupTrackedClose := reg.Track("ws", "repo", context.Background())
+	defer cleanupTrackedClose()
+	reg.Close()
+	if trackedClose.Err() == nil {
+		t.Fatal("Close did not cancel active Track")
+	}
+	afterClose, cleanupAfterClose := reg.Track("ws", "repo", context.Background())
+	cleanupAfterClose()
+	if afterClose.Err() == nil {
+		t.Fatal("Track after Close returned uncanceled context")
+	}
+}
+
+func TestDeleteRemoteBranchAndFetchCoexistWithoutPreemption(t *testing.T) {
+	t.Run("delete waits for in-flight fetch", func(t *testing.T) {
+		runner := newControllableNetworkRunner()
+		appCtx := newAppWithRunner(t, runner)
+		ws, repoID := seedActiveRepo(t, appCtx)
+
+		fetchDone := make(chan error, 1)
+		go func() {
+			fetchDone <- appCtx.Fetch(context.Background(), ws.ID, repoID, gitcli.FetchOptions{Remote: "origin"})
+		}()
+		select {
+		case <-runner.fetchStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("fetch did not start")
+		}
+
+		delDone := make(chan error, 1)
+		go func() {
+			delDone <- appCtx.DeleteRemoteBranch(context.Background(), ws.ID, repoID, "origin", "feat", nil)
+		}()
+		waitUntil(t, func() bool {
+			appCtx.syncCancels.mu.Lock()
+			n := len(appCtx.syncCancels.shared[syncKey(ws.ID, repoID)])
+			appCtx.syncCancels.mu.Unlock()
+			return n == 1
+		}, "DeleteRemoteBranch to track in syncCancels")
+
+		if runner.fetchContext().Err() != nil {
+			t.Fatal("DeleteRemoteBranch preemptively canceled in-flight Fetch")
+		}
+		select {
+		case <-runner.deleteStarted:
+			t.Fatal("DeleteRemoteBranch bypassed RepoLocker while Fetch was running")
+		case <-time.After(40 * time.Millisecond):
+		}
+
+		runner.releaseFetchOp()
+		select {
+		case err := <-fetchDone:
+			if err != nil {
+				t.Fatalf("Fetch failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Fetch did not complete after release")
+		}
+
+		select {
+		case <-runner.deleteStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not run after Fetch released lock")
+		}
+		runner.releaseDeleteOp()
+		select {
+		case err := <-delDone:
+			if err != nil {
+				t.Fatalf("DeleteRemoteBranch failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not complete after release")
+		}
+	})
+
+	t.Run("background fetch skips active delete", func(t *testing.T) {
+		runner := newControllableNetworkRunner()
+		appCtx := newAppWithRunner(t, runner)
+		ws, repoID := seedActiveRepo(t, appCtx)
+
+		delDone := make(chan error, 1)
+		go func() {
+			delDone <- appCtx.DeleteRemoteBranch(context.Background(), ws.ID, repoID, "origin", "feat", nil)
+		}()
+		select {
+		case <-runner.deleteStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not start")
+		}
+
+		summary, err := appCtx.FetchWorkspaceRepos(context.Background(), ws.ID)
+		if err != nil || summary != (domain.WorkspaceFetchSummary{}) {
+			t.Fatalf("expected background FetchWorkspaceRepos to skip busy repo, got %+v, %v", summary, err)
+		}
+		if runner.deleteContext().Err() != nil || runner.remoteCount() != 0 {
+			t.Fatal("background fetch touched active DeleteRemoteBranch")
+		}
+
+		runner.releaseDeleteOp()
+		select {
+		case err := <-delDone:
+			if err != nil {
+				t.Fatalf("DeleteRemoteBranch failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not finish after release")
+		}
+	})
+
+	t.Run("manual fetch waits for delete and CancelSync only cancels fetch", func(t *testing.T) {
+		runner := newControllableNetworkRunner()
+		appCtx := newAppWithRunner(t, runner)
+		ws, repoID := seedActiveRepo(t, appCtx)
+
+		delDone := make(chan error, 1)
+		go func() {
+			delDone <- appCtx.DeleteRemoteBranch(context.Background(), ws.ID, repoID, "origin", "feat", nil)
+		}()
+		select {
+		case <-runner.deleteStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not start")
+		}
+
+		fetchDone := make(chan error, 1)
+		go func() {
+			fetchDone <- appCtx.Fetch(context.Background(), ws.ID, repoID, gitcli.FetchOptions{Remote: "origin"})
+		}()
+		waitUntil(t, func() bool {
+			appCtx.syncCancels.mu.Lock()
+			_, ok := appCtx.syncCancels.cancels[syncKey(ws.ID, repoID)]
+			appCtx.syncCancels.mu.Unlock()
+			return ok
+		}, "manual Fetch to register in syncCancels")
+
+		if runner.deleteContext().Err() != nil {
+			t.Fatal("manual Fetch preemptively canceled active DeleteRemoteBranch")
+		}
+		if !appCtx.CancelSync(ws.ID, repoID) {
+			t.Fatal("CancelSync did not find waiting manual Fetch")
+		}
+
+		select {
+		case err := <-fetchDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Fetch returned %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("canceled Fetch did not return while DeleteRemoteBranch held write lock")
+		}
+
+		if runner.deleteContext().Err() != nil {
+			t.Fatal("CancelSync canceled active DeleteRemoteBranch")
+		}
+
+		runner.releaseDeleteOp()
+		select {
+		case err := <-delDone:
+			if err != nil {
+				t.Fatalf("DeleteRemoteBranch failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not complete after release")
+		}
+	})
+
+	t.Run("app close cancels active delete", func(t *testing.T) {
+		runner := newControllableNetworkRunner()
+		appCtx := newAppWithRunner(t, runner)
+		ws, repoID := seedActiveRepo(t, appCtx)
+
+		delDone := make(chan error, 1)
+		go func() {
+			delDone <- appCtx.DeleteRemoteBranch(context.Background(), ws.ID, repoID, "origin", "feat", nil)
+		}()
+		select {
+		case <-runner.deleteStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not start")
+		}
+
+		if err := appCtx.Close(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-delDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("DeleteRemoteBranch returned %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("DeleteRemoteBranch did not exit on app Close")
+		}
+	})
+}
+
+type controllableNetworkRunner struct {
+	mu            sync.Mutex
+	fetchStarted  chan struct{}
+	deleteStarted chan struct{}
+	releaseFetch  chan struct{}
+	releaseDelete chan struct{}
+	fetchOnce     sync.Once
+	deleteOnce    sync.Once
+	relFetchOnce  sync.Once
+	relDeleteOnce sync.Once
+	fetchCtx      context.Context
+	deleteCtx     context.Context
+	remoteCalls   int
+}
+
+func newControllableNetworkRunner() *controllableNetworkRunner {
+	return &controllableNetworkRunner{
+		fetchStarted:  make(chan struct{}),
+		deleteStarted: make(chan struct{}),
+		releaseFetch:  make(chan struct{}),
+		releaseDelete: make(chan struct{}),
+	}
+}
+
+func (r *controllableNetworkRunner) releaseFetchOp() {
+	r.relFetchOnce.Do(func() { close(r.releaseFetch) })
+}
+
+func (r *controllableNetworkRunner) releaseDeleteOp() {
+	r.relDeleteOnce.Do(func() { close(r.releaseDelete) })
+}
+
+func (r *controllableNetworkRunner) Run(ctx context.Context, spec oscommands.CmdSpec) (oscommands.Result, error) {
+	if ctx.Err() != nil {
+		return oscommands.Result{ExitCode: -1}, ctx.Err()
+	}
+	if cmdHasArg(spec, "remote") {
+		r.mu.Lock()
+		r.remoteCalls++
+		r.mu.Unlock()
+		return oscommands.Result{Stdout: []byte("origin\n")}, nil
+	}
+	return oscommands.Result{ExitCode: 1}, fmt.Errorf("unexpected command: %v", spec.Args)
+}
+
+func (r *controllableNetworkRunner) RunStream(ctx context.Context, spec oscommands.CmdSpec, _ io.Writer, _ io.Writer) (int, error) {
+	switch {
+	case cmdHasArg(spec, "fetch"):
+		r.mu.Lock()
+		r.fetchCtx = ctx
+		r.mu.Unlock()
+		r.fetchOnce.Do(func() { close(r.fetchStarted) })
+		select {
+		case <-r.releaseFetch:
+			if ctx.Err() != nil {
+				return -1, ctx.Err()
+			}
+			return 0, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	case cmdHasArg(spec, "push") && cmdHasArg(spec, "--delete"):
+		r.mu.Lock()
+		r.deleteCtx = ctx
+		r.mu.Unlock()
+		r.deleteOnce.Do(func() { close(r.deleteStarted) })
+		select {
+		case <-r.releaseDelete:
+			if ctx.Err() != nil {
+				return -1, ctx.Err()
+			}
+			return 0, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	default:
+		return 1, fmt.Errorf("unexpected stream command: %v", spec.Args)
+	}
+}
+
+func (r *controllableNetworkRunner) fetchContext() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fetchCtx
+}
+
+func (r *controllableNetworkRunner) deleteContext() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.deleteCtx
+}
+
+func (r *controllableNetworkRunner) remoteCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.remoteCalls
+}

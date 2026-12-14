@@ -11,6 +11,7 @@ All notable changes to GitWave are documented in this file.
 ### Reliability
 
 - Fixed working-copy image diffs reading the staged index revision (`:0`) and hardened worktree image reads with root confinement, regular-file checks, and size/pixel limits. [#425](https://github.com/Yangshifu1024/GitWave/pull/425)
+- Serialized repository write operations per repository (`RunMutation`) and isolated remote branch/tag deletions from sync preemption so concurrent Git actions queue cleanly without canceling in-flight Git processes or leaving stale `.git/*.lock` files.
 
 ## 2.2.1 - 2026-12-12
 

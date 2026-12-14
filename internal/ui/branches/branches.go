@@ -56,7 +56,7 @@ func NewBranchDialog(st *state.AppState, open *ui.Signal[bool], fromSHA *ui.Sign
 				}
 				doCheckout := checkout.Peek()
 				open.Set(false)
-				state.RunTask(st, "branch-create", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					if err := st.Ctx.CreateBranch(ctx, ws.ID, repo.ID, branchName, base, false); err != nil {
 						return struct{}{}, err
 					}
@@ -168,7 +168,7 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 					return
 				}
 				renameOpen.Set(false)
-				state.RunTask(st, "branch-rename", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.RenameBranch(ctx, ws.ID, repo.ID, oldN, newN, false)
 				}, func(_ struct{}, err error) {
 					if err != nil {
@@ -198,7 +198,7 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 					return
 				}
 				upstreamOpen.Set(false)
-				state.RunTask(st, "branch-upstream", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					var ptr *string
 					if ref != "" {
 						ptr = &ref
@@ -566,7 +566,7 @@ func checkoutBranch(st *state.AppState, b domain.BranchInfo) {
 	if st.Ctx == nil || ws == nil || repo == nil {
 		return
 	}
-	state.RunTask(st, "branch-co", func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 		if b.Kind == domain.BranchKindRemote {
 			_, err := st.Ctx.CheckoutRemoteBranch(ctx, ws.ID, repo.ID, b.Name)
 			return struct{}{}, err
@@ -611,7 +611,7 @@ func mergeBranchWithPreview(st *state.AppState, branch string) {
 			msg = st.Locale.T(conflictKey, i18n.P("count", len(prev.Conflicts)))
 		}
 		st.OpenConfirm(st.Locale.T("branches.merge.title"), msg, st.Locale.T("branches.merge.confirm"), prev.Kind == gitcli.MergeKindConflicts, func() {
-			state.RunTask(st, "merge-exec", func(ctx context.Context) (gitcli.MergeResult, error) {
+			state.RunMutation(st, repo.ID, func(ctx context.Context) (gitcli.MergeResult, error) {
 				return st.Ctx.MergeBranch(ctx, ws.ID, repo.ID, branch, false)
 			}, func(res gitcli.MergeResult, mErr error) {
 				if mErr != nil {
@@ -636,7 +636,7 @@ func rebaseOnto(st *state.AppState, upstream string) {
 	if st.Ctx == nil || ws == nil || repo == nil {
 		return
 	}
-	state.RunTask(st, "rebase-onto", func(ctx context.Context) (bool, error) {
+	state.RunMutation(st, repo.ID, func(ctx context.Context) (bool, error) {
 		return st.Ctx.RebaseBranch(ctx, ws.ID, repo.ID, upstream)
 	}, func(paused bool, err error) {
 		if err != nil {
@@ -741,7 +741,7 @@ func deleteBranchForRepo(st *state.AppState, wsID, repoID string, b domain.Branc
 	}
 	remotes := st.RepoState(repoID).Remotes.Peek()
 
-	state.RunTask(st, "branch-del", func(ctx context.Context) (deleteBranchOutcome, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (deleteBranchOutcome, error) {
 		var out deleteBranchOutcome
 		if b.Kind == domain.BranchKindRemote {
 			remoteName, branchName, ok := splitRemoteBranch(b.Name, remotes)

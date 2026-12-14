@@ -43,7 +43,7 @@ func StashCreateDialog(st *state.AppState) {
 				}
 				m := strings.TrimSpace(msg.Peek())
 				untracked := includeUntracked.Peek()
-				state.RunTask(st, "stash-create", func(ctx context.Context) (string, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (string, error) {
 					return st.Ctx.SaveStash(ctx, ws.ID, repo.ID, m, untracked)
 				}, func(_ string, err error) {
 					if err != nil {
@@ -291,7 +291,7 @@ func StashesDialog(st *state.AppState) {
 				}
 				m := strings.TrimSpace(msg.Peek())
 				untracked := includeUntracked.Peek()
-				state.RunTask(st, "stash-save", func(ctx context.Context) (string, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (string, error) {
 					return st.Ctx.SaveStash(ctx, ws.ID, repo.ID, m, untracked)
 				}, func(_ string, err error) {
 					if err != nil {
@@ -352,7 +352,7 @@ func runStashAction(st *state.AppState, repoID string, idx uint32, action domain
 	if st.Ctx == nil || ws == nil {
 		return
 	}
-	state.RunTask(st, "stash-act", func(ctx context.Context) (struct{}, error) {
+	state.RunMutation(st, repoID, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.ApplyStashAction(ctx, ws.ID, repoID, idx, action)
 	}, func(_ struct{}, err error) {
 		if err != nil {

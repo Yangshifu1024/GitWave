@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -609,4 +610,282 @@ func TestReadWorktreeOrBlobEnforcesMaxBytes(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRunMutationSerializesWithoutCancelingPrevious(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	posted := make(chan func(), 16)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+
+	started1 := make(chan struct{})
+	release1 := make(chan struct{})
+	started2 := make(chan struct{})
+	startedOtherRepo := make(chan struct{})
+	var canceled1 atomic.Bool
+
+	var mu sync.Mutex
+	var workOrder []string
+	var applyOrder []string
+
+	RunMutation(st, "repo-1", func(ctx context.Context) (string, error) {
+		close(started1)
+		<-release1
+		if ctx.Err() != nil {
+			canceled1.Store(true)
+		}
+		mu.Lock()
+		workOrder = append(workOrder, "work1")
+		mu.Unlock()
+		return "first", ctx.Err()
+	}, func(val string, err error) {
+		if err != nil || val != "first" {
+			t.Errorf("first apply got (%q, %v)", val, err)
+		}
+		mu.Lock()
+		applyOrder = append(applyOrder, "apply1")
+		mu.Unlock()
+	})
+
+	<-started1
+
+	RunMutation(st, "repo-1", func(ctx context.Context) (string, error) {
+		close(started2)
+		mu.Lock()
+		workOrder = append(workOrder, "work2")
+		mu.Unlock()
+		return "second", ctx.Err()
+	}, func(val string, err error) {
+		if err != nil || val != "second" {
+			t.Errorf("second apply got (%q, %v)", val, err)
+		}
+		mu.Lock()
+		applyOrder = append(applyOrder, "apply2")
+		mu.Unlock()
+	})
+
+	if got := st.PendingMutations("repo-1"); got != 2 {
+		t.Fatalf("PendingMutations(repo-1) = %d, want 2", got)
+	}
+
+	// Second mutation on the same scope must wait for the first to finish.
+	select {
+	case <-started2:
+		t.Fatal("expected second mutation on same repo scope to wait in FIFO queue")
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	// A different scope must run concurrently without waiting for repo-1.
+	RunMutation(st, "repo-2", func(context.Context) (string, error) {
+		close(startedOtherRepo)
+		return "other", nil
+	}, nil)
+
+	select {
+	case <-startedOtherRepo:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected mutation on independent repo scope to run concurrently")
+	}
+
+	close(release1)
+
+	select {
+	case <-started2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected second mutation to start after first finished")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for {
+			select {
+			case fn := <-posted:
+				fn()
+			default:
+				goto checkIdle
+			}
+		}
+	checkIdle:
+		if st.PendingMutations("repo-1") == 0 && st.PendingMutations("repo-2") == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if canceled1.Load() {
+		t.Fatal("expected first mutation context not to be canceled by queued second mutation")
+	}
+	if st.PendingMutations("repo-1") != 0 || st.PendingMutations("repo-2") != 0 {
+		t.Fatalf("expected all mutations cleared, got repo-1=%d repo-2=%d",
+			st.PendingMutations("repo-1"), st.PendingMutations("repo-2"))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(workOrder) != 2 || workOrder[0] != "work1" || workOrder[1] != "work2" {
+		t.Fatalf("unexpected work order: %v", workOrder)
+	}
+	if len(applyOrder) != 2 || applyOrder[0] != "apply1" || applyOrder[1] != "apply2" {
+		t.Fatalf("unexpected apply order: %v", applyOrder)
+	}
+}
+
+func TestRunMutationCancelsOnAppShutdown(t *testing.T) {
+	a, err := app.NewAppContext(app.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := NewAppState(a, nil, nil)
+	posted := make(chan func(), 8)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+
+	started1 := make(chan struct{})
+	canceled1 := make(chan struct{})
+	var work2Ran atomic.Bool
+	var apply1Ran atomic.Bool
+	var apply2Ran atomic.Bool
+
+	RunMutation(st, "repo-1", func(ctx context.Context) (int, error) {
+		close(started1)
+		<-ctx.Done()
+		close(canceled1)
+		return 0, ctx.Err()
+	}, func(int, error) {
+		apply1Ran.Store(true)
+	})
+	<-started1
+
+	RunMutation(st, "repo-1", func(context.Context) (int, error) {
+		work2Ran.Store(true)
+		return 1, nil
+	}, func(int, error) {
+		apply2Ran.Store(true)
+	})
+
+	if got := st.PendingMutations("repo-1"); got != 2 {
+		t.Fatalf("PendingMutations = %d, want 2", got)
+	}
+
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-canceled1:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected in-flight RunMutation to cancel on app shutdown")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st.PendingMutations("repo-1") == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := st.PendingMutations("repo-1"); got != 0 {
+		t.Fatalf("expected PendingMutations to drain to 0 after shutdown, got %d", got)
+	}
+	if work2Ran.Load() || apply1Ran.Load() || apply2Ran.Load() {
+		t.Fatalf("unexpected work/apply after shutdown (work2=%v apply1=%v apply2=%v)",
+			work2Ran.Load(), apply1Ran.Load(), apply2Ran.Load())
+	}
+}
+
+func TestRunMutationErrorContinuesQueueAndShutdownSkipsPostedApply(t *testing.T) {
+	if got := (*AppState)(nil).PendingMutations("repo-nil"); got != 0 {
+		t.Fatalf("nil PendingMutations = %d, want 0", got)
+	}
+	RunMutation[int](nil, "repo-nil", func(context.Context) (int, error) { return 1, nil }, nil)
+
+	a, err := app.NewAppContext(app.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := NewAppState(a, nil, nil)
+	posted := make(chan func(), 8)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+
+	RunMutation[int](st, "repo-err", nil, nil)
+	if got := st.PendingMutations("repo-err"); got != 0 {
+		t.Fatalf("PendingMutations after nil work = %d, want 0", got)
+	}
+
+	wantErr := errors.New("boom")
+	var gotErr error
+	var secondRan atomic.Bool
+	done2 := make(chan struct{})
+
+	RunMutation(st, "repo-err", func(context.Context) (int, error) {
+		return 0, wantErr
+	}, func(_ int, err error) {
+		gotErr = err
+	})
+	RunMutation(st, "repo-err", func(context.Context) (int, error) {
+		secondRan.Store(true)
+		return 42, nil
+	}, func(val int, err error) {
+		if err != nil || val != 42 {
+			t.Errorf("second mutation got (%d, %v)", val, err)
+		}
+		close(done2)
+	})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case fn := <-posted:
+			fn()
+		default:
+			if st.PendingMutations("repo-err") == 0 {
+				goto afterErrQueue
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+afterErrQueue:
+	if !errors.Is(gotErr, wantErr) {
+		t.Fatalf("first apply err = %v, want %v", gotErr, wantErr)
+	}
+	if !secondRan.Load() || st.PendingMutations("repo-err") != 0 {
+		t.Fatalf("expected queue to continue after error and clear pending (secondRan=%v, pending=%d)",
+			secondRan.Load(), st.PendingMutations("repo-err"))
+	}
+	<-done2
+
+	var postedApplied atomic.Bool
+	RunMutation(st, "repo-post", func(context.Context) (int, error) {
+		return 7, nil
+	}, func(int, error) {
+		postedApplied.Store(true)
+	})
+
+	var queuedFn func()
+	select {
+	case queuedFn = <-posted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for posted apply closure")
+	}
+
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	queuedFn()
+
+	if postedApplied.Load() {
+		t.Fatal("expected posted apply closure to skip after app shutdown")
+	}
+	if got := st.PendingMutations("repo-post"); got != 0 {
+		t.Fatalf("PendingMutations after skipped posted apply = %d, want 0", got)
+	}
+
+	var lateWorkRan atomic.Bool
+	RunMutation(st, "repo-post", func(context.Context) (int, error) {
+		lateWorkRan.Store(true)
+		return 1, nil
+	}, func(int, error) {
+		postedApplied.Store(true)
+	})
+	if lateWorkRan.Load() || postedApplied.Load() || st.PendingMutations("repo-post") != 0 {
+		t.Fatal("expected RunMutation after shutdown to be a no-op")
+	}
 }

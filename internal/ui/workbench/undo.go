@@ -77,7 +77,7 @@ func openUndo(st *state.AppState, redo bool, expected *app.RefChange) {
 			if !isCurrentRepo() {
 				return
 			}
-			state.RunTask(st, "apply-undo:"+repo.ID, func(ctx context.Context) (struct{}, error) {
+			state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, st.Ctx.ApplyUndo(ctx, ws.ID, repo.ID, preview)
 			}, func(_ struct{}, err error) {
 				if err != nil {

@@ -415,7 +415,7 @@ func RepositoryDialogs(st *state.AppState) {
 				if st.Ctx == nil || ws == nil || repo == nil || oid == "" {
 					return
 				}
-				state.RunTask(st, "reset-commit", func(ctx context.Context) (struct{}, error) {
+				state.RunMutation(st, repo.ID, func(ctx context.Context) (struct{}, error) {
 					return struct{}{}, st.Ctx.ResetCommit(ctx, ws.ID, repo.ID, oid, mode)
 				}, func(_ struct{}, err error) {
 					if err != nil {

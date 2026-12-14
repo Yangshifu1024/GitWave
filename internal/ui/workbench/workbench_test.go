@@ -75,13 +75,18 @@ func TestWorkbenchEndToEndHeadless(t *testing.T) {
 	t.Cleanup(tt.Close)
 
 	st.LoadWorkspaces(ws.ID)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
-		if st.ActiveRepo() != nil && len(st.RepoState(repos[0].ID).Commits.Peek()) > 0 {
+		rs := st.RepoState(repos[0].ID)
+		if st.ActiveRepo() != nil && len(rs.Commits.Peek()) > 0 && !rs.Refreshing.Peek() {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+	if rs := st.RepoState(repos[0].ID); st.ActiveRepo() == nil || len(rs.Commits.Peek()) == 0 || rs.Refreshing.Peek() {
+		t.Fatalf("timed out waiting for initial repo refresh (activeRepo=%v, commits=%d, refreshing=%v)",
+			st.ActiveRepo() != nil, len(rs.Commits.Peek()), rs.Refreshing.Peek())
 	}
 	tt.Frame()
 
