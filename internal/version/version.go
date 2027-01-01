@@ -7,7 +7,7 @@ import (
 )
 
 // Version is the semantic application version, overridable via -ldflags -X at build time.
-var Version = "2.2.3"
+var Version = "2.3.0"
 
 // Commit is the Git commit hash injected via -ldflags -X at build time.
 var Commit = ""
