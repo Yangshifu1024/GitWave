@@ -38,6 +38,53 @@ func TestLayoutRatiosClamp(t *testing.T) {
 	if got := domain.DividerNavigator.Clamp(float32(math.NaN())); got != 0.178 {
 		t.Fatalf("got %v, want 0.178", got)
 	}
+
+	if got := ratios.Get(domain.DividerSidebarRepos); got != 0.38 {
+		t.Fatalf("DividerSidebarRepos default = %v, want 0.38", got)
+	}
+	if got := domain.DividerSidebarRepos.Clamp(0.01); got != 0.12 {
+		t.Fatalf("DividerSidebarRepos min clamp = %v, want 0.12", got)
+	}
+	if got := domain.DividerSidebarRepos.Clamp(0.95); got != 0.75 {
+		t.Fatalf("DividerSidebarRepos max clamp = %v, want 0.75", got)
+	}
+	if got := domain.DividerSidebarRepos.Clamp(float32(math.NaN())); got != 0.38 {
+		t.Fatalf("DividerSidebarRepos NaN clamp = %v, want 0.38", got)
+	}
+	if got := domain.DividerSidebarRepos.Clamp(float32(math.Inf(1))); got != 0.38 {
+		t.Fatalf("DividerSidebarRepos +Inf clamp = %v, want 0.38", got)
+	}
+	if got := domain.DividerSidebarRepos.Clamp(float32(math.Inf(-1))); got != 0.38 {
+		t.Fatalf("DividerSidebarRepos -Inf clamp = %v, want 0.38", got)
+	}
+
+	var legacy domain.LayoutRatios
+	if err := json.Unmarshal([]byte(`{"navigator":0.2}`), &legacy); err != nil {
+		t.Fatalf("unmarshal legacy layout: %v", err)
+	}
+	if legacy.SidebarRepos != nil || legacy.Get(domain.DividerSidebarRepos) != 0.38 {
+		t.Fatalf("expected nil SidebarRepos falling back to 0.38, got ptr=%v val=%v", legacy.SidebarRepos, legacy.Get(domain.DividerSidebarRepos))
+	}
+	legacyRaw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("marshal legacy layout: %v", err)
+	}
+	if string(legacyRaw) != `{"navigator":0.2,"history":null,"history_files":null,"changes_files":null,"changes_editor":null}` {
+		t.Fatalf("expected nil sidebar_repos omitted, got %s", string(legacyRaw))
+	}
+
+	ratios.Set(domain.DividerSidebarRepos, 0.55)
+	raw, err := json.Marshal(ratios)
+	if err != nil {
+		t.Fatalf("marshal ratios: %v", err)
+	}
+	var roundtrip domain.LayoutRatios
+	if err := json.Unmarshal(raw, &roundtrip); err != nil {
+		t.Fatalf("unmarshal ratios: %v", err)
+	}
+	if got := roundtrip.Get(domain.DividerSidebarRepos); got != 0.55 {
+		t.Fatalf("DividerSidebarRepos roundtrip = %v, want 0.55", got)
+	}
 }
 
 func TestProxySettingsDefaultsAndRoundtrip(t *testing.T) {

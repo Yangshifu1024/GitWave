@@ -25,7 +25,11 @@
       "resourceUsageSummary": "CPU {{cpu}} · MEM {{memory}}",
       "resourceUsageMain": "主进程：CPU {{cpu}} · MEM {{memory}}",
       "resourceUsageChildren": "子进程（{{count}}）：CPU {{cpu}} · MEM {{memory}}",
-      "resourceUsageNoChildren": "子进程：无"
+      "resourceUsageNoChildren": "子进程：无",
+      "filterRepositories": "筛选仓库",
+      "filterRepositoriesPlaceholder": "筛选仓库…",
+      "noMatchingRepositories": "未找到匹配的仓库",
+      "clearFilter": "清除筛选"
     },
     "emptyState": {
       "noWorkspaceTitle": "未选择工作区",

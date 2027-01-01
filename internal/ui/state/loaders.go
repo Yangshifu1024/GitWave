@@ -108,6 +108,16 @@ func (s *AppState) LoadWorkspaces(selectID string) {
 
 // SelectWorkspace loads workspaceID and activates its last active or first active repository.
 func (s *AppState) SelectWorkspace(workspaceID string) {
+	s.selectWorkspace(workspaceID, "")
+}
+
+// SelectWorkspaceRepo loads workspaceID and activates preferredRepoID if it exists in the workspace,
+// falling back to the workspace's last active or first repository.
+func (s *AppState) SelectWorkspaceRepo(workspaceID, preferredRepoID string) {
+	s.selectWorkspace(workspaceID, preferredRepoID)
+}
+
+func (s *AppState) selectWorkspace(workspaceID, preferredRepoID string) {
 	if s.Ctx == nil || workspaceID == "" {
 		return
 	}
@@ -122,9 +132,24 @@ func (s *AppState) SelectWorkspace(workspaceID string) {
 			return
 		}
 		copyWS := *ws
+		prevWSID := ""
+		if prev := s.ActiveWorkspace.Peek(); prev != nil {
+			prevWSID = prev.ID
+		}
+		if prevWSID != copyWS.ID || len(copyWS.Repos) < SidebarRepoFilterThreshold {
+			s.SidebarRepoFilter.Set("")
+		}
 		s.ActiveWorkspace.Set(&copyWS)
 		targetRepo := ""
-		if ws.LastActiveRepoID != nil {
+		if preferredRepoID != "" {
+			for _, r := range copyWS.Repos {
+				if r.ID == preferredRepoID {
+					targetRepo = r.ID
+					break
+				}
+			}
+		}
+		if targetRepo == "" && ws.LastActiveRepoID != nil {
 			targetRepo = *ws.LastActiveRepoID
 		}
 		if targetRepo == "" && len(ws.Repos) > 0 {

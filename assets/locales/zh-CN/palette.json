@@ -31,6 +31,7 @@
     "searchProgress": "已搜索 {{scanned}} / {{total}} 个提交",
     "continueSearch": "继续搜索更早的提交",
     "switchWorkspace": "切换工作区：{{name}}",
+    "switchRepository": "切换仓库：{{name}}",
     "category": {
       "repoTools": "仓库工具",
       "githubAi": "GitHub / AI",

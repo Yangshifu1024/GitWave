@@ -173,7 +173,10 @@ func RepositoryDialogs(st *state.AppState) {
 					addQueue.Set(nil)
 					st.CloseDialog()
 					if len(added) > 0 {
-						st.SelectWorkspace(ws.ID)
+						if cur := st.ActiveWorkspace.Peek(); cur != nil && cur.ID == ws.ID {
+							st.SidebarRepoFilter.Set("")
+							st.SelectWorkspaceRepo(ws.ID, added[len(added)-1].ID)
+						}
 					}
 				})
 			})
@@ -214,8 +217,14 @@ func RepositoryDialogs(st *state.AppState) {
 					}
 					initPath.Set("")
 					st.CloseDialog()
-					st.SelectWorkspace(ws.ID)
-					st.SelectRepo(r.ID)
+					if cur := st.ActiveWorkspace.Peek(); cur != nil && cur.ID == ws.ID {
+						if r.ID != "" {
+							st.SidebarRepoFilter.Set("")
+							st.SelectWorkspaceRepo(ws.ID, r.ID)
+						} else {
+							st.SelectWorkspace(ws.ID)
+						}
+					}
 				})
 			})
 		})
@@ -294,8 +303,10 @@ func RepositoryDialogs(st *state.AppState) {
 					cloneURL.Set("")
 					cloneDest.Set("")
 					st.CloseDialog()
-					st.SelectWorkspace(ws.ID)
-					st.SelectRepo(r.ID)
+					if cur := st.ActiveWorkspace.Peek(); cur != nil && cur.ID == ws.ID {
+						st.SidebarRepoFilter.Set("")
+						st.SelectWorkspaceRepo(ws.ID, r.ID)
+					}
 				})
 			})
 		})
