@@ -2,6 +2,17 @@
 
 All notable changes to GitWave are documented in this file.
 
+## 2.3.0 - 2027-01-01
+
+### Features
+
+- Made the sidebar Repositories list compact (`28px` rows), vertically resizable with persisted layout ratios and double-click reset, and automatically filterable (`>= 6` repositories) with a repository count badge (`N` / `M/N`), keyboard shortcuts (`Enter` to select, `Escape` to clear), and guarded reordering while filtering. [#434](https://github.com/Yangshifu1024/GitWave/pull/434)
+- Added active-workspace repository switching to the Command Palette (`Cmd/Ctrl+K`) and moved the `Ask AI` fallback entry below local matches so commands, workspaces, repositories, and commits rank first. [#434](https://github.com/Yangshifu1024/GitWave/pull/434)
+
+### Reliability & Maintenance
+
+- Upgraded MyGo to `v1.0.0-beta.18` (virtual list and layout performance optimizations, editor find/patch fixes, and Linux/Windows windowing and accessibility improvements). [#433](https://github.com/Yangshifu1024/GitWave/pull/433)
+
 ## 2.2.3 - 2026-12-14
 
 ### Fixes
