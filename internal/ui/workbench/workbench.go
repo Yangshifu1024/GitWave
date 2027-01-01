@@ -80,15 +80,16 @@ func View(st *state.AppState) func() {
 		})
 
 		// Persist split ratio changes cleanly with 300ms debounce
-		ui.Watch(func() [5]float32 {
-			return [5]float32{
+		ui.Watch(func() [6]float32 {
+			return [6]float32{
 				st.Layout.NavigatorPct.Get(),
 				st.Layout.ChangesFilesPct.Get(),
 				st.Layout.ChangesEditorPct.Get(),
 				st.Layout.HistoryPct.Get(),
 				st.Layout.HistoryFilesPct.Get(),
+				st.Layout.SidebarReposPct.Get(),
 			}
-		}, func(_, _ [5]float32) {
+		}, func(_, _ [6]float32) {
 			st.DebounceLayoutSave()
 		})
 

@@ -889,3 +889,159 @@ afterErrQueue:
 		t.Fatal("expected RunMutation after shutdown to be a no-op")
 	}
 }
+
+func TestLayoutStateSidebarReposPctAndFilterReset(t *testing.T) {
+	layout := NewLayoutState()
+	if got := layout.SidebarReposPct.Peek(); got != 38 {
+		t.Fatalf("default SidebarReposPct = %v, want 38", got)
+	}
+	var ratios domain.LayoutRatios
+	ratios.Set(domain.DividerSidebarRepos, 0.62)
+	layout.Restore(ratios)
+	if got := layout.SidebarReposPct.Peek(); got != 62 {
+		t.Fatalf("restored SidebarReposPct = %v, want 62", got)
+	}
+	layout.SidebarReposPct.Set(99)
+	got := layout.ToRatios().Get(domain.DividerSidebarRepos)
+	if got != 0.75 {
+		t.Fatalf("clamped SidebarRepos ratio = %v, want 0.75", got)
+	}
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	appCtx, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appCtx.Close() })
+
+	ctx := context.Background()
+	wsLarge, err := appCtx.CreateWorkspace(ctx, "Large")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsSmall, err := appCtx.CreateWorkspace(ctx, "Small")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeRepoDirs := func(prefix string, n int) []string {
+		base := t.TempDir()
+		dirs := make([]string, 0, n)
+		for i := range n {
+			dir := filepath.Join(base, prefix+"-"+string(rune('a'+i)))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			runGitInit := exec.Command("git", "init", dir)
+			if out, err := runGitInit.CombinedOutput(); err != nil {
+				t.Fatalf("git init %s: %v\n%s", dir, err, string(out))
+			}
+			dirs = append(dirs, dir)
+		}
+		return dirs
+	}
+
+	largeRepos, err := appCtx.AddLocalRepos(ctx, wsLarge.ID, makeRepoDirs("svc", 6))
+	if err != nil || len(largeRepos) != 6 {
+		t.Fatalf("add large repos: len=%d err=%v", len(largeRepos), err)
+	}
+	smallRepos, err := appCtx.AddLocalRepos(ctx, wsSmall.ID, makeRepoDirs("tiny", 2))
+	if err != nil || len(smallRepos) != 2 {
+		t.Fatalf("add small repos: len=%d err=%v", len(smallRepos), err)
+	}
+
+	st := NewAppState(appCtx, nil, nil)
+	posted := make(chan func(), 64)
+	st.SetPostFunc(func(fn func()) { posted <- fn })
+
+	waitFor := func(cond func() bool, msg string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case fn := <-posted:
+				fn()
+			default:
+				if cond() {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		t.Fatalf("timed out waiting: %s", msg)
+	}
+
+	st.SelectWorkspaceRepo(wsLarge.ID, largeRepos[4].ID)
+	waitFor(func() bool {
+		ws := st.ActiveWorkspace.Peek()
+		return ws != nil && ws.ID == wsLarge.ID && st.ActiveRepoID.Peek() == largeRepos[4].ID
+	}, "large workspace with preferred repo")
+
+	// Reloading the same large workspace preserves an active filter.
+	st.SidebarRepoFilter.Set("svc")
+	st.SelectWorkspaceRepo(wsLarge.ID, largeRepos[5].ID)
+	waitFor(func() bool {
+		return st.ActiveRepoID.Peek() == largeRepos[5].ID
+	}, "preferred repo in same workspace")
+	if got := st.SidebarRepoFilter.Peek(); got != "svc" {
+		t.Fatalf("expected filter preserved when reloading large workspace, got %q", got)
+	}
+
+	wsLarge2, err := appCtx.CreateWorkspace(ctx, "Large 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	largeRepos2, err := appCtx.AddLocalRepos(ctx, wsLarge2.ID, makeRepoDirs("api", 6))
+	if err != nil || len(largeRepos2) != 6 {
+		t.Fatalf("add large repos 2: len=%d err=%v", len(largeRepos2), err)
+	}
+
+	// Switching between two large workspaces (>= threshold) clears the filter.
+	st.SidebarRepoFilter.Set("svc")
+	st.SelectWorkspace(wsLarge2.ID)
+	waitFor(func() bool {
+		ws := st.ActiveWorkspace.Peek()
+		return ws != nil && ws.ID == wsLarge2.ID
+	}, "switch to second large workspace")
+	if got := st.SidebarRepoFilter.Peek(); got != "" {
+		t.Fatalf("expected filter cleared on large->large workspace switch, got %q", got)
+	}
+
+	// Selecting a large workspace when ActiveWorkspace was nil (e.g. after delete) clears stale filter.
+	st.ActiveWorkspace.Set(nil)
+	st.SidebarRepoFilter.Set("stale")
+	st.SelectWorkspace(wsLarge.ID)
+	waitFor(func() bool {
+		ws := st.ActiveWorkspace.Peek()
+		return ws != nil && ws.ID == wsLarge.ID
+	}, "switch from nil to large workspace")
+	if got := st.SidebarRepoFilter.Peek(); got != "" {
+		t.Fatalf("expected filter cleared on nil->large workspace switch, got %q", got)
+	}
+
+	// Switching to a small workspace (< threshold) clears the filter.
+	st.SidebarRepoFilter.Set("svc")
+	st.SelectWorkspace(wsSmall.ID)
+	waitFor(func() bool {
+		ws := st.ActiveWorkspace.Peek()
+		return ws != nil && ws.ID == wsSmall.ID
+	}, "switch to small workspace")
+	if got := st.SidebarRepoFilter.Peek(); got != "" {
+		t.Fatalf("expected filter cleared on workspace switch, got %q", got)
+	}
+
+	// Reloading a small workspace with a filter set manually also clears it.
+	st.SidebarRepoFilter.Set("tiny")
+	st.SelectWorkspace(wsSmall.ID)
+	waitFor(func() bool {
+		return st.SidebarRepoFilter.Peek() == ""
+	}, "filter cleared when reloading small workspace")
+}

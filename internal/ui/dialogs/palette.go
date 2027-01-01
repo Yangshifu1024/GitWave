@@ -3,6 +3,7 @@ package dialogs
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ import (
 
 // CommandPalette mounts MyGo's searchable ui/command palette upgraded with:
 // 1. Grouped Application Commands (including standalone Repo Tools)
-// 2. Workspace Switcher entries
+// 2. Workspace Switcher & Active Workspace Repository Switcher entries
 // 3. Inline debounced Repository Commit History Search results
 // 4. "Ask AI" natural-language intent execution via Preview-Before-Send.
 func CommandPalette(st *state.AppState) {
@@ -81,15 +82,6 @@ func CommandPalette(st *state.AppState) {
 		r := st.Locale.R
 		var list []command.Item
 
-		if hasRepo && q != "" {
-			list = append(list, command.Item{
-				ID:       "ai.ask_intent",
-				Title:    r("palette.askAi") + ": " + q,
-				Detail:   r("palette.category.aiIntent"),
-				Keywords: q + " ai ask natural language",
-			})
-		}
-
 		catView := r("menu.menus.view")
 		catSync := r("commits.sync.group")
 		catRepo := r("menu.menus.repository")
@@ -139,6 +131,32 @@ func CommandPalette(st *state.AppState) {
 			})
 		}
 
+		if ws := st.ActiveWorkspace.Get(); ws != nil {
+			activeRepoID := st.ActiveRepoID.Get()
+			for _, repo := range ws.Repos {
+				if repo.ID == "" {
+					continue
+				}
+				label := filepath.Base(repo.Path)
+				if repo.Nickname != nil && *repo.Nickname != "" {
+					label = *repo.Nickname
+				}
+				detail := catRepo
+				if repo.ID == activeRepoID {
+					detail += " · " + r("app.sidebar.currentRepository")
+				}
+				if repo.Status == domain.RepoStatusMissing {
+					detail += " · " + r("workspace.tabs.missing")
+				}
+				list = append(list, command.Item{
+					ID:       "switch-repo:" + repo.ID,
+					Title:    r("palette.switchRepository", i18n.P("name", label)),
+					Detail:   detail,
+					Keywords: strings.TrimSpace(label + " " + filepath.Base(repo.Path) + " " + repo.Path + " repository repo switch"),
+				})
+			}
+		}
+
 		for _, c := range commitMatches.Get() {
 			short := c.SHA
 			if len(short) > 8 {
@@ -149,6 +167,16 @@ func CommandPalette(st *state.AppState) {
 				Title:    c.MessageSummary,
 				Detail:   fmt.Sprintf("%s %s · %s", r("app.historyColumns.commit"), short, c.Author),
 				Keywords: strings.TrimSpace(q + " " + c.SHA + " " + c.MessageSummary + " " + c.Author),
+			})
+		}
+
+		if hasRepo && q != "" {
+			detailQuery := strings.Join(strings.Fields(q), " ")
+			list = append(list, command.Item{
+				ID:       "ai.ask_intent",
+				Title:    r("palette.askAi"),
+				Detail:   r("palette.category.aiIntent") + " · " + detailQuery,
+				Keywords: "ai ask natural language " + detailQuery,
 			})
 		}
 		return list
@@ -251,6 +279,8 @@ func CommandPalette(st *state.AppState) {
 		default:
 			if strings.HasPrefix(id, "switch-ws:") {
 				st.SelectWorkspace(strings.TrimPrefix(id, "switch-ws:"))
+			} else if strings.HasPrefix(id, "switch-repo:") {
+				st.SelectRepo(strings.TrimPrefix(id, "switch-repo:"))
 			} else if strings.HasPrefix(id, "commit:") {
 				sha := strings.TrimPrefix(id, "commit:")
 				if ws := st.ActiveWorkspace.Peek(); ws != nil {

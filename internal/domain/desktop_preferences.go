@@ -109,7 +109,7 @@ func NormalizeUISize(value string) (float32, string, bool) {
 	return v, strconv.FormatFloat(float64(v), 'f', -1, 32), true
 }
 
-// LayoutDivider identifies one of the five workbench split dividers.
+// LayoutDivider identifies one of the six workbench split dividers.
 type LayoutDivider int
 
 const (
@@ -118,6 +118,7 @@ const (
 	DividerHistoryFiles
 	DividerChangesFiles
 	DividerChangesEditor
+	DividerSidebarRepos
 )
 
 // Limits returns (min, initial, max) ratios for the divider.
@@ -133,6 +134,8 @@ func (d LayoutDivider) Limits() (minRatio, initialRatio, maxRatio float32) {
 		return 0.28, 0.293, 0.58
 	case DividerChangesEditor:
 		return 0.25, 0.835, 0.90
+	case DividerSidebarRepos:
+		return 0.12, 0.38, 0.75
 	default:
 		return 0, 0.5, 1
 	}
@@ -153,13 +156,14 @@ func (d LayoutDivider) Clamp(ratio float32) float32 {
 	return ratio
 }
 
-// LayoutRatios persists the five workbench divider positions.
+// LayoutRatios persists the six workbench divider positions.
 type LayoutRatios struct {
 	Navigator     *float32 `json:"navigator"`
 	History       *float32 `json:"history"`
 	HistoryFiles  *float32 `json:"history_files"`
 	ChangesFiles  *float32 `json:"changes_files"`
 	ChangesEditor *float32 `json:"changes_editor"`
+	SidebarRepos  *float32 `json:"sidebar_repos,omitempty"`
 }
 
 // Get returns the clamped ratio for divider, or its initial default if unset.
@@ -194,6 +198,8 @@ func (l *LayoutRatios) entry(divider LayoutDivider) **float32 {
 		return &l.ChangesFiles
 	case DividerChangesEditor:
 		return &l.ChangesEditor
+	case DividerSidebarRepos:
+		return &l.SidebarRepos
 	default:
 		return nil
 	}

@@ -83,6 +83,10 @@ const (
 	DialogConfirm           DialogKind = "confirm"
 )
 
+// SidebarRepoFilterThreshold is the minimum number of repositories in a workspace
+// at which the sidebar repository filter field is shown automatically.
+const SidebarRepoFilterThreshold = 6
+
 // LayoutState manages split percentages and pane toggles synced to DesktopPreferences.
 type LayoutState struct {
 	NavigatorPct     *ui.Signal[float32]
@@ -90,6 +94,7 @@ type LayoutState struct {
 	ChangesEditorPct *ui.Signal[float32]
 	HistoryPct       *ui.Signal[float32]
 	HistoryFilesPct  *ui.Signal[float32]
+	SidebarReposPct  *ui.Signal[float32]
 	NavigatorVisible *ui.Signal[bool]
 
 	saveMu         sync.Mutex
@@ -106,6 +111,7 @@ func NewLayoutState() *LayoutState {
 		ChangesEditorPct: ui.NewSignal(def.Get(domain.DividerChangesEditor) * 100),
 		HistoryPct:       ui.NewSignal(def.Get(domain.DividerHistory) * 100),
 		HistoryFilesPct:  ui.NewSignal(def.Get(domain.DividerHistoryFiles) * 100),
+		SidebarReposPct:  ui.NewSignal(def.Get(domain.DividerSidebarRepos) * 100),
 		NavigatorVisible: ui.NewSignal(true),
 	}
 }
@@ -117,6 +123,7 @@ func (l *LayoutState) Restore(r domain.LayoutRatios) {
 	l.ChangesEditorPct.Set(r.Get(domain.DividerChangesEditor) * 100)
 	l.HistoryPct.Set(r.Get(domain.DividerHistory) * 100)
 	l.HistoryFilesPct.Set(r.Get(domain.DividerHistoryFiles) * 100)
+	l.SidebarReposPct.Set(r.Get(domain.DividerSidebarRepos) * 100)
 }
 
 // ToRatios converts current percentage signals back to domain.LayoutRatios (0..1).
@@ -127,6 +134,7 @@ func (l *LayoutState) ToRatios() domain.LayoutRatios {
 	out.Set(domain.DividerChangesEditor, domain.DividerChangesEditor.Clamp(l.ChangesEditorPct.Peek()/100))
 	out.Set(domain.DividerHistory, domain.DividerHistory.Clamp(l.HistoryPct.Peek()/100))
 	out.Set(domain.DividerHistoryFiles, domain.DividerHistoryFiles.Clamp(l.HistoryFilesPct.Peek()/100))
+	out.Set(domain.DividerSidebarRepos, domain.DividerSidebarRepos.Clamp(l.SidebarReposPct.Peek()/100))
 	return out
 }
 
@@ -403,15 +411,16 @@ type AppState struct {
 	ActiveRepoID    *ui.Signal[string]
 	RepoChanges     *ui.Signal[map[string]app.RepoChanges]
 
-	ActiveDialog   *ui.Signal[DialogKind]
-	DialogOpenBool *ui.Signal[bool]
-	GitBusy        *ui.Signal[bool]
-	GitCheckError  *ui.Signal[string]
-	StatusText     *ui.Signal[string]
-	ErrorBanner    *ui.Signal[string]
-	ResourceUsage  *ui.Signal[sysmon.Snapshot]
-	ShowResources  *ui.Signal[bool]
-	CommandPalette *ui.Signal[bool]
+	ActiveDialog      *ui.Signal[DialogKind]
+	DialogOpenBool    *ui.Signal[bool]
+	GitBusy           *ui.Signal[bool]
+	GitCheckError     *ui.Signal[string]
+	StatusText        *ui.Signal[string]
+	ErrorBanner       *ui.Signal[string]
+	ResourceUsage     *ui.Signal[sysmon.Snapshot]
+	ShowResources     *ui.Signal[bool]
+	CommandPalette    *ui.Signal[bool]
+	SidebarRepoFilter *ui.Signal[string]
 
 	DetectedTerminals *ui.Signal[[]exttools.ToolInfo]
 	DetectedEditors   *ui.Signal[[]exttools.ToolInfo]
@@ -488,6 +497,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		ResourceUsage:          ui.NewSignal(sysmon.Snapshot{}),
 		ShowResources:          ui.NewSignal(false),
 		CommandPalette:         ui.NewSignal(false),
+		SidebarRepoFilter:      ui.NewSignal(""),
 		DetectedTerminals:      ui.NewSignalFunc([]exttools.ToolInfo(nil), nil),
 		DetectedEditors:        ui.NewSignalFunc([]exttools.ToolInfo(nil), nil),
 		PreferredTerminal:      ui.NewSignal(""),

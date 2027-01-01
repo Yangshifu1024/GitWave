@@ -192,7 +192,10 @@ func openWorktreeRepo(st *state.AppState, wt domain.WorktreeInfo) {
 		}
 		st.CloseDialog()
 		if len(added) > 0 {
-			st.SelectWorkspace(ws.ID)
+			if cur := st.ActiveWorkspace.Peek(); cur != nil && cur.ID == ws.ID {
+				st.SidebarRepoFilter.Set("")
+				st.SelectWorkspaceRepo(ws.ID, added[0].ID)
+			}
 		}
 	})
 }

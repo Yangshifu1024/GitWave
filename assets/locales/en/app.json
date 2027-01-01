@@ -25,7 +25,11 @@
       "resourceUsageSummary": "CPU {{cpu}} · MEM {{memory}}",
       "resourceUsageMain": "Main: CPU {{cpu}} · MEM {{memory}}",
       "resourceUsageChildren": "Children ({{count}}): CPU {{cpu}} · MEM {{memory}}",
-      "resourceUsageNoChildren": "Children: none"
+      "resourceUsageNoChildren": "Children: none",
+      "filterRepositories": "Filter repositories",
+      "filterRepositoriesPlaceholder": "Filter repositories…",
+      "noMatchingRepositories": "No matching repositories",
+      "clearFilter": "Clear filter"
     },
     "emptyState": {
       "noWorkspaceTitle": "No workspace selected",
